@@ -121,17 +121,12 @@ export class YachaqClient {
    * @returns A promise that resolves with the authentication response.
    * @throws {AuthenticationError} If authentication fails.
    */
-  async authenticate(apiKey: string): Promise<AuthResponse> {
-    const response = await this.client.post<SDKResponse<AuthResponse>>(
-      '/v1/auth/token',
-      { apiKey }
-    );
-    if (response.data.success && response.data.data) {
-      this.accessToken = response.data.data.accessToken;
-      return response.data.data;
-    }
+  async authenticate(_apiKey: string): Promise<AuthResponse> {
+    // The API has no API-key login endpoint. Use the OAuth ID token exchange
+    // (POST /api/v1/auth/oauth/callback) and pass the returned access token
+    // to setAccessToken.
     throw new AuthenticationError(
-      response.data.errorMessage || 'Authentication failed'
+      'API-key authentication is not supported; use OAuth token exchange and setAccessToken'
     );
   }
 
@@ -148,7 +143,7 @@ export class YachaqClient {
    */
   async createRequest(config: RequestConfig): Promise<RequestCreationResult> {
     const response = await this.client.post<SDKResponse<RequestCreationResult>>(
-      '/v1/requests',
+      '/api/v1/requests',
       config
     );
     return this.unwrap(response.data);
@@ -161,7 +156,7 @@ export class YachaqClient {
    */
   async createRequestsBatch(configs: RequestConfig[]): Promise<RequestCreationResult[]> {
     const response = await this.client.post<SDKResponse<RequestCreationResult[]>>(
-      '/v1/requests/batch',
+      '/api/v1/requests/batch',
       configs
     );
     return this.unwrap(response.data);
@@ -175,7 +170,7 @@ export class YachaqClient {
   async getTemplates(category?: string): Promise<RequestTemplate[]> {
     const params = category ? { category } : {};
     const response = await this.client.get<SDKResponse<RequestTemplate[]>>(
-      '/v1/templates',
+      '/api/v1/templates',
       { params }
     );
     return this.unwrap(response.data);
@@ -189,7 +184,7 @@ export class YachaqClient {
    */
   async validateCriteria(criteria: OdxCriteria): Promise<CriteriaValidationResult> {
     const response = await this.client.post<SDKResponse<CriteriaValidationResult>>(
-      '/v1/criteria/validate',
+      '/api/v1/criteria/validate',
       criteria
     );
     return this.unwrap(response.data);
@@ -202,7 +197,7 @@ export class YachaqClient {
    */
   async getRequestStatus(requestId: string): Promise<RequestStatus> {
     const response = await this.client.get<SDKResponse<RequestStatus>>(
-      `/v1/requests/${requestId}/status`
+      `/api/v1/requests/${requestId}/status`
     );
     return this.unwrap(response.data);
   }
@@ -217,7 +212,7 @@ export class YachaqClient {
    */
   async verifySignature(capsule: CapsuleData): Promise<SignatureVerificationResult> {
     const response = await this.client.post<SDKResponse<SignatureVerificationResult>>(
-      '/v1/capsules/verify/signature',
+      '/api/v1/capsules/verify/signature',
       capsule
     );
     return this.unwrap(response.data);
@@ -234,7 +229,7 @@ export class YachaqClient {
     schema: CapsuleSchema
   ): Promise<SchemaValidationResult> {
     const response = await this.client.post<SDKResponse<SchemaValidationResult>>(
-      '/v1/capsules/verify/schema',
+      '/api/v1/capsules/verify/schema',
       { capsule, schema }
     );
     return this.unwrap(response.data);
@@ -251,7 +246,7 @@ export class YachaqClient {
     receipt: HashReceipt
   ): Promise<HashReceiptVerificationResult> {
     const response = await this.client.post<SDKResponse<HashReceiptVerificationResult>>(
-      '/v1/capsules/verify/receipt',
+      '/api/v1/capsules/verify/receipt',
       { capsule, receipt }
     );
     return this.unwrap(response.data);
@@ -271,7 +266,7 @@ export class YachaqClient {
     receipt: HashReceipt
   ): Promise<CompleteVerificationResult> {
     const response = await this.client.post<SDKResponse<CompleteVerificationResult>>(
-      '/v1/capsules/verify/complete',
+      '/api/v1/capsules/verify/complete',
       { capsule, schema, receipt }
     );
     return this.unwrap(response.data);
@@ -286,7 +281,7 @@ export class YachaqClient {
    */
   async fileDispute(request: DisputeRequest): Promise<DisputeFilingResult> {
     const response = await this.client.post<SDKResponse<DisputeFilingResult>>(
-      '/v1/disputes',
+      '/api/v1/disputes',
       request
     );
     return this.unwrap(response.data);
@@ -299,7 +294,7 @@ export class YachaqClient {
    */
   async getDispute(disputeId: string): Promise<Dispute> {
     const response = await this.client.get<SDKResponse<Dispute>>(
-      `/v1/disputes/${disputeId}`
+      `/api/v1/disputes/${disputeId}`
     );
     return this.unwrap(response.data);
   }
@@ -315,7 +310,7 @@ export class YachaqClient {
     evidence: EvidenceSubmission
   ): Promise<EvidenceAddResult> {
     const response = await this.client.post<SDKResponse<EvidenceAddResult>>(
-      `/v1/disputes/${disputeId}/evidence`,
+      `/api/v1/disputes/${disputeId}/evidence`,
       evidence
     );
     return this.unwrap(response.data);
@@ -329,7 +324,7 @@ export class YachaqClient {
    */
   async getTierCapabilities(): Promise<TierCapabilities> {
     const response = await this.client.get<SDKResponse<TierCapabilities>>(
-      '/v1/requester/tier'
+      '/api/v1/requester/tier'
     );
     return this.unwrap(response.data);
   }
@@ -341,7 +336,7 @@ export class YachaqClient {
    */
   async checkRestrictions(check: RequestTypeCheck): Promise<RestrictionCheckResult> {
     const response = await this.client.post<SDKResponse<RestrictionCheckResult>>(
-      '/v1/requester/restrictions/check',
+      '/api/v1/requester/restrictions/check',
       check
     );
     return this.unwrap(response.data);
@@ -353,7 +348,7 @@ export class YachaqClient {
    */
   async getAnalytics(): Promise<RequesterAnalytics> {
     const response = await this.client.get<SDKResponse<RequesterAnalytics>>(
-      '/v1/requester/analytics'
+      '/api/v1/requester/analytics'
     );
     return this.unwrap(response.data);
   }

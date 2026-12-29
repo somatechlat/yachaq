@@ -6,11 +6,13 @@ import com.yachaq.api.settlement.PayoutService;
 import com.yachaq.api.settlement.SettlementService;
 import com.yachaq.api.token.YCToken;
 import com.yachaq.api.token.YCTokenService;
+import com.yachaq.api.security.JwtAuthenticationFilter.AuthenticatedPrincipal;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -46,7 +48,9 @@ public class WalletController {
      * GET /api/v1/wallet/balance
      */
     @GetMapping("/balance")
-    public ResponseEntity<BalanceResponse> getBalance(@RequestHeader("X-DS-ID") UUID dsId) {
+    public ResponseEntity<BalanceResponse> getBalance(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        UUID dsId = principal.dsId();
         DSBalance balance = settlementService.getOrCreateBalance(dsId);
         BigDecimal ycBalance = ycTokenService.getBalance(dsId);
         
@@ -67,9 +71,10 @@ public class WalletController {
      */
     @PostMapping("/payout")
     public ResponseEntity<PayoutResponse> requestPayout(
-            @RequestHeader("X-DS-ID") UUID dsId,
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @Valid @RequestBody PayoutRequest request) {
-        
+        UUID dsId = principal.dsId();
+
         PayoutInstruction instruction = payoutService.createPayoutInstruction(
             dsId,
             request.amount(),
@@ -92,8 +97,8 @@ public class WalletController {
      */
     @GetMapping("/payouts")
     public ResponseEntity<List<PayoutInstruction>> getPayouts(
-            @RequestHeader("X-DS-ID") UUID dsId) {
-        List<PayoutInstruction> payouts = payoutService.getPayoutHistory(dsId);
+            @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        List<PayoutInstruction> payouts = payoutService.getPayoutHistory(principal.dsId());
         return ResponseEntity.ok(payouts);
     }
 
@@ -103,8 +108,8 @@ public class WalletController {
      */
     @GetMapping("/yc/transactions")
     public ResponseEntity<List<YCToken>> getYCTransactions(
-            @RequestHeader("X-DS-ID") UUID dsId) {
-        List<YCToken> tokens = ycTokenService.getTokensByHolder(dsId);
+            @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        List<YCToken> tokens = ycTokenService.getTokensByHolder(principal.dsId());
         return ResponseEntity.ok(tokens);
     }
 

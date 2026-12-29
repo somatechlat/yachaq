@@ -4,12 +4,18 @@ import com.yachaq.api.audit.AuditService;
 import com.yachaq.core.domain.AuditReceipt;
 import com.yachaq.core.domain.AuditReceipt.ActorType;
 import com.yachaq.core.domain.AuditReceipt.EventType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.HexFormat;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -27,9 +33,12 @@ import java.util.UUID;
 @Service
 public class PayoutService {
 
+    private static final Logger log = LoggerFactory.getLogger(PayoutService.class);
+
     private final DSBalanceRepository dsBalanceRepository;
     private final PayoutInstructionRepository payoutInstructionRepository;
     private final AuditService auditService;
+    private final Optional<PayoutProvider> payoutProvider;
 
     @Value("${yachaq.payout.min-amount:10.00}")
     private BigDecimal minPayoutAmount;
@@ -43,10 +52,12 @@ public class PayoutService {
     public PayoutService(
             DSBalanceRepository dsBalanceRepository,
             PayoutInstructionRepository payoutInstructionRepository,
-            AuditService auditService) {
+            AuditService auditService,
+            Optional<PayoutProvider> payoutProvider) {
         this.dsBalanceRepository = dsBalanceRepository;
         this.payoutInstructionRepository = payoutInstructionRepository;
         this.auditService = auditService;
+        this.payoutProvider = payoutProvider;
     }
 
     /**
@@ -80,13 +91,17 @@ public class PayoutService {
             return createFailedResult(dsId, amount, "Fraud check failed: " + fraudCheck.reason());
         }
 
-        // Create payout instruction
+        if (destinationHash == null || destinationHash.isBlank()) {
+            return createFailedResult(dsId, amount, "Payout destination is required");
+        }
+
+        // Create payout instruction. Only the hash of the destination is stored.
         PayoutInstruction instruction = new PayoutInstruction();
         instruction.setDsId(dsId);
         instruction.setAmount(amount);
         instruction.setCurrency("YC");
         instruction.setMethod(method);
-        instruction.setDestinationHash(destinationHash);
+        instruction.setDestinationHash(sha256(destinationHash));
         instruction.setStatus(PayoutStatus.PENDING);
         payoutInstructionRepository.save(instruction);
 
@@ -134,7 +149,6 @@ public class PayoutService {
         instruction.setStatus(PayoutStatus.PROCESSING);
         payoutInstructionRepository.save(instruction);
 
-        // Simulate payout processing (in production, call actual payment provider)
         boolean success = executePayoutTransfer(instruction);
 
         if (success) {
@@ -225,13 +239,36 @@ public class PayoutService {
     }
 
     /**
-     * Execute the actual payout transfer.
-     * In production, this would call the appropriate payment provider.
+     * Execute the payout transfer through the configured payment provider.
+     * Fails closed when no provider is configured.
      */
     private boolean executePayoutTransfer(PayoutInstruction instruction) {
-        // Simulate successful transfer
-        // In production: call bank API, mobile money API, etc.
-        return true;
+        if (payoutProvider.isEmpty()) {
+            log.warn("Payout {} rejected: no payment provider is configured", instruction.getId());
+            return false;
+        }
+        try {
+            return payoutProvider.get().transfer(instruction);
+        } catch (Exception e) {
+            log.error("Payout {} transfer failed", instruction.getId(), e);
+            return false;
+        }
+    }
+
+    private String sha256(String input) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(input.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new PayoutException("SHA-256 not available");
+        }
+    }
+
+    /**
+     * Payment provider that moves funds. Implement this to enable payouts.
+     */
+    public interface PayoutProvider {
+        boolean transfer(PayoutInstruction instruction);
     }
 
     private PayoutResult createFailedResult(UUID dsId, BigDecimal amount, String reason) {

@@ -140,14 +140,19 @@ public class ConsentService {
      * Validates: Requirements 3.2
      */
     public boolean evaluateAccess(UUID contractId, String requestedFieldsHash) {
+        if (requestedFieldsHash == null || requestedFieldsHash.isBlank()) {
+            return false;
+        }
         return consentRepository.findById(contractId)
                 .map(contract -> {
                     if (!contract.isActive()) {
                         return false;
                     }
-                    // Verify requested fields are within scope
-                    // In production, this would compare field hashes
-                    return true;
+                    // Requested fields must match the consented scope exactly.
+                    // Comparison is constant-time to avoid leaking the scope hash.
+                    byte[] requested = requestedFieldsHash.getBytes(StandardCharsets.UTF_8);
+                    byte[] consented = contract.getScopeHash().getBytes(StandardCharsets.UTF_8);
+                    return MessageDigest.isEqual(requested, consented);
                 })
                 .orElse(false);
     }

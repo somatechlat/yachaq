@@ -231,11 +231,15 @@ YACHAQ is built with formal correctness in mind. Key properties verified through
 
 | Document | Description |
 |----------|-------------|
-| [Requirements](/.kiro/specs/yachaq-platform/requirements.md) | EARS-compliant system requirements |
-| [Design](/.kiro/specs/yachaq-platform/design.md) | Architecture and data models |
-| [Tasks](/.kiro/specs/yachaq-platform/tasks.md) | Implementation plan |
-| [ADR](/.kiro/specs/yachaq-platform/ARCHITECTURE_DECISION_RECORD.md) | Architecture decisions |
-| [Legal](/.kiro/specs/yachaq-platform/LEGAL.md) | Privacy and compliance |
+| [Documentation Index](./docs/README.md) | ISO-structured documentation map |
+| [Requirements](docs/01-requirements/YQ-REQ-002_Requirements-Catalog.md) | EARS-compliant system requirements |
+| [SRS](docs/01-requirements/YQ-SRS-001_Software-Requirements-Specification.md) | Software requirements specification |
+| [Architecture](docs/02-architecture/YQ-ARCH-001_Architecture-Description.md) | Architecture overview |
+| [Design](docs/03-design/YQ-SDD-001_Software-Design-Description.md) | Architecture and data models |
+| [Test Plan](docs/04-verification/YQ-TSTP-001_Test-Plan.md) | Verification approach |
+| [Implementation Plan](docs/07-planning/YQ-PLAN-001_Implementation-Plan.md) | Implementation plan |
+| [ADR](docs/02-architecture/YQ-ADR-001_Architecture-Decision-Record.md) | Architecture decisions |
+| [Legal](docs/05-compliance/YQ-LEG-001_Privacy-and-Compliance.md) | Privacy and compliance |
 
 ---
 

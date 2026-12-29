@@ -360,9 +360,14 @@ public class CoordinatorRequestService {
         Map<String, Object> sanitizedScope = sanitizeMap(request.scope());
         Map<String, Object> sanitizedCriteria = sanitizeMap(request.eligibilityCriteria());
 
+        // PostgreSQL text columns cannot store NUL (0x00) characters; remove them.
+        String sanitizedPurpose = request.purpose() == null
+                ? null
+                : request.purpose().replace("\u0000", "");
+
         return Request.create(
                 request.requesterId(),
-                request.purpose(),
+                sanitizedPurpose,
                 sanitizedScope,
                 sanitizedCriteria,
                 request.durationStart(),

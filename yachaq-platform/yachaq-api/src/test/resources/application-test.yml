@@ -50,6 +50,16 @@ yachaq:
     secret: test-secret-key-minimum-32-characters-long-for-testing-purposes
     access-token-validity: 900
     refresh-token-validity: 604800
+  encryption:
+    root-key: test-encryption-root-key-minimum-32-characters-long
+  query:
+    signing-key: test-query-signing-key-minimum-32-characters-long
+    signing-key-id: test-platform-key-v1
+  attestation:
+    play-integrity:
+      jwks-uri: ""
+      issuer: https://playintegrity.googleapis.com/
+      audience: ""
   screening:
     policy-version: "1.0.0"
     min-cohort-size: 50

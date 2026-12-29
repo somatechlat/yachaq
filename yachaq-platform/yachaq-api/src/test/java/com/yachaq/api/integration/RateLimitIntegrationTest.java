@@ -1,6 +1,7 @@
 package com.yachaq.api.integration;
 
 import com.yachaq.api.YachaqApiApplication;
+import com.yachaq.api.auth.JwtTokenService;
 import com.yachaq.api.config.RateLimitConfig;
 import com.yachaq.core.domain.DSProfile;
 import com.yachaq.core.repository.DSProfileRepository;
@@ -13,6 +14,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +45,9 @@ class RateLimitIntegrationTest {
     @Autowired
     private DSProfileRepository dsProfileRepository;
 
+    @Autowired
+    private JwtTokenService jwtTokenService;
+
     private String baseUrl;
     private HttpHeaders headers;
     private UUID testDsId;
@@ -60,13 +65,18 @@ class RateLimitIntegrationTest {
         );
         testProfile = dsProfileRepository.save(testProfile);
         testDsId = testProfile.getId();
+
+        // Endpoints are deny-by-default; send a real signed access token.
+        String accessToken = jwtTokenService.issueTokens(
+                testDsId, UUID.randomUUID(),
+                Set.of("consent:read", "consent:write", "audit:read", "wallet:read"))
+                .accessToken();
+        headers.setBearerAuth(accessToken);
     }
 
     @Test
     void rateLimitHeader_shouldBePresentOnRateLimitedEndpoints() {
-        // Use testDsId which has a valid DSProfile in the database
-        headers.set("X-DS-ID", testDsId.toString());
-        
+        // The client is identified by the JWT subject (testDsId).
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<String> response = restTemplate.exchange(
             baseUrl + "/wallet/balance",
@@ -82,11 +92,14 @@ class RateLimitIntegrationTest {
 
     @Test
     void multipleRequests_shouldDecrementRateLimit() {
-        // Use unique client ID to avoid interference
-        String clientId = UUID.randomUUID().toString();
-        headers.set("X-DS-ID", clientId);
-        
-        HttpEntity<Void> entity = new HttpEntity<>(headers);
+        // Use a fresh authenticated client to avoid interference.
+        HttpHeaders clientHeaders = new HttpHeaders();
+        String token = jwtTokenService.issueTokens(
+                UUID.randomUUID(), UUID.randomUUID(), Set.of("consent:read"))
+                .accessToken();
+        clientHeaders.setBearerAuth(token);
+
+        HttpEntity<Void> entity = new HttpEntity<>(clientHeaders);
         
         // Make first request
         ResponseEntity<String> response1 = restTemplate.exchange(
@@ -118,15 +131,14 @@ class RateLimitIntegrationTest {
 
     @Test
     void differentClients_shouldHaveSeparateLimits() {
-        String client1 = UUID.randomUUID().toString();
-        String client2 = UUID.randomUUID().toString();
-        
         HttpHeaders headers1 = new HttpHeaders();
-        headers1.set("X-DS-ID", client1);
-        
+        headers1.setBearerAuth(jwtTokenService.issueTokens(
+                UUID.randomUUID(), UUID.randomUUID(), Set.of("consent:read")).accessToken());
+
         HttpHeaders headers2 = new HttpHeaders();
-        headers2.set("X-DS-ID", client2);
-        
+        headers2.setBearerAuth(jwtTokenService.issueTokens(
+                UUID.randomUUID(), UUID.randomUUID(), Set.of("consent:read")).accessToken());
+
         // Request from client 1
         ResponseEntity<String> response1 = restTemplate.exchange(
             baseUrl + "/health",

@@ -1,7 +1,17 @@
 package com.yachaq.node.queue;
 
-import java.io.*;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+
+import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.*;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
@@ -10,15 +20,26 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Offline Queue Service for queuing operations to survive restarts.
  * Provides contract/plan queuing, P2P transfer resumability, and automatic processing.
- * 
- * Security: Queue entries are encrypted at rest.
+ *
+ * Security: Queue entries are encrypted at rest with AES-256-GCM.
+ * The encryption key must be supplied (or set in YACHAQ_QUEUE_KEY).
+ * There is no generated or default key.
+ *
  * Performance: Queue operations are O(1) for enqueue, O(n) for processing.
- * 
+ *
  * Validates: Requirements 360.1, 360.2, 360.3
  */
 public class OfflineQueueService {
 
+    private static final ObjectMapper MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final String ENCRYPTION_ALGORITHM = "AES/GCM/NoPadding";
+    private static final int GCM_TAG_LENGTH = 128;
+    private static final int GCM_IV_LENGTH = 12;
+
     private final Path queueDirectory;
+    private final SecretKey encryptionKey;
+    private final Map<OperationType, OperationHandler> handlers;
+    private final SecureRandom secureRandom = new SecureRandom();
     private final ConcurrentLinkedQueue<QueueEntry> memoryQueue = new ConcurrentLinkedQueue<>();
     private final Map<String, QueueEntry> entryIndex = new ConcurrentHashMap<>();
     private final AtomicBoolean isOnline = new AtomicBoolean(false);
@@ -30,11 +51,49 @@ public class OfflineQueueService {
     private static final String QUEUE_FILE = "offline_queue.dat";
 
     public OfflineQueueService(Path queueDirectory) {
+        this(queueDirectory, loadKeyFromEnvironment(), Map.of());
+    }
+
+    public OfflineQueueService(Path queueDirectory, SecretKey encryptionKey) {
+        this(queueDirectory, encryptionKey, Map.of());
+    }
+
+    public OfflineQueueService(Path queueDirectory,
+                               SecretKey encryptionKey,
+                               Map<OperationType, OperationHandler> handlers) {
+        if (queueDirectory == null) {
+            throw new IllegalArgumentException("Queue directory is required");
+        }
+        if (encryptionKey == null) {
+            throw new IllegalArgumentException("Queue encryption key is required");
+        }
         this.queueDirectory = queueDirectory;
+        this.encryptionKey = encryptionKey;
+        this.handlers = handlers != null ? Map.copyOf(handlers) : Map.of();
         loadPersistedQueue();
         startProcessingScheduler();
     }
 
+    private static SecretKey loadKeyFromEnvironment() {
+        String encoded = System.getenv("YACHAQ_QUEUE_KEY");
+        if (encoded == null || encoded.isBlank()) {
+            throw new IllegalStateException(
+                    "YACHAQ_QUEUE_KEY is required (base64-encoded 32-byte AES key)");
+        }
+        return decodeKey(encoded);
+    }
+
+    public static SecretKey decodeKey(String base64Key) {
+        try {
+            byte[] keyBytes = Base64.getDecoder().decode(base64Key.trim());
+            if (keyBytes.length != 32) {
+                throw new IllegalArgumentException("Queue key must be 32 bytes");
+            }
+            return new SecretKeySpec(keyBytes, "AES");
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("YACHAQ_QUEUE_KEY must be base64 of 32 bytes", e);
+        }
+    }
 
     // ==================== Task 108.1: Contract/Plan Queue ====================
 
@@ -70,7 +129,7 @@ public class OfflineQueueService {
      */
     public QueueStatus getQueueStatus() {
         int pending = 0, processing = 0, failed = 0, completed = 0;
-        
+
         for (QueueEntry entry : entryIndex.values()) {
             switch (entry.status()) {
                 case PENDING -> pending++;
@@ -107,7 +166,7 @@ public class OfflineQueueService {
         Objects.requireNonNull(transfer, "Transfer cannot be null");
 
         String entryId = UUID.randomUUID().toString();
-        
+
         // Create transfer-specific payload with chunk tracking
         Map<String, Object> payload = new HashMap<>();
         payload.put("capsuleId", transfer.capsuleId());
@@ -242,14 +301,15 @@ public class OfflineQueueService {
         return new ProcessingResult(processed, failed, "Processing complete");
     }
 
+    /**
+     * Dispatches to a registered handler. Fails closed when no handler exists.
+     */
     private boolean processEntry(QueueEntry entry) {
-        // Simulate processing - in production, this would dispatch to actual handlers
-        return switch (entry.type()) {
-            case CONTRACT_SIGN -> true; // Would call ContractSigner
-            case PLAN_EXECUTE -> true;  // Would call PlanVM
-            case P2P_TRANSFER -> true;  // Would call P2PTransport
-            case CAPSULE_UPLOAD -> true; // Would call CapsulePackager
-        };
+        OperationHandler handler = handlers.get(entry.type());
+        if (handler == null) {
+            return false;
+        }
+        return handler.process(entry);
     }
 
     private void handleFailure(QueueEntry entry) {
@@ -288,34 +348,59 @@ public class OfflineQueueService {
         try {
             Files.createDirectories(queueDirectory);
             Path queueFile = queueDirectory.resolve(QUEUE_FILE);
-            
-            try (ObjectOutputStream oos = new ObjectOutputStream(
-                    new FileOutputStream(queueFile.toFile()))) {
-                oos.writeObject(new ArrayList<>(entryIndex.values()));
-            }
-        } catch (IOException e) {
-            // Log error but don't fail
+
+            byte[] plaintext = MAPPER.writeValueAsBytes(new ArrayList<>(entryIndex.values()));
+            byte[] iv = new byte[GCM_IV_LENGTH];
+            secureRandom.nextBytes(iv);
+
+            Cipher cipher = Cipher.getInstance(ENCRYPTION_ALGORITHM);
+            cipher.init(Cipher.ENCRYPT_MODE, encryptionKey,
+                    new GCMParameterSpec(GCM_TAG_LENGTH, iv));
+            byte[] ciphertext = cipher.doFinal(plaintext);
+
+            byte[] combined = ByteBuffer.allocate(iv.length + ciphertext.length)
+                    .put(iv)
+                    .put(ciphertext)
+                    .array();
+
+            Path tempFile = queueDirectory.resolve(QUEUE_FILE + ".tmp");
+            Files.write(tempFile, combined, StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+            Files.move(tempFile, queueFile, StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to persist offline queue", e);
         }
     }
 
-    @SuppressWarnings("unchecked")
     private void loadPersistedQueue() {
+        Path queueFile = queueDirectory.resolve(QUEUE_FILE);
+        if (!Files.exists(queueFile)) {
+            return;
+        }
         try {
-            Path queueFile = queueDirectory.resolve(QUEUE_FILE);
-            if (Files.exists(queueFile)) {
-                try (ObjectInputStream ois = new ObjectInputStream(
-                        new FileInputStream(queueFile.toFile()))) {
-                    List<QueueEntry> entries = (List<QueueEntry>) ois.readObject();
-                    for (QueueEntry entry : entries) {
-                        if (entry.status() != QueueEntryStatus.COMPLETED) {
-                            memoryQueue.add(entry);
-                        }
-                        entryIndex.put(entry.id(), entry);
-                    }
-                }
+            byte[] combined = Files.readAllBytes(queueFile);
+            if (combined.length <= GCM_IV_LENGTH) {
+                throw new IllegalStateException("Corrupt offline queue file");
             }
-        } catch (IOException | ClassNotFoundException e) {
-            // Start with empty queue
+            byte[] iv = Arrays.copyOfRange(combined, 0, GCM_IV_LENGTH);
+            byte[] ciphertext = Arrays.copyOfRange(combined, GCM_IV_LENGTH, combined.length);
+
+            Cipher cipher = Cipher.getInstance(ENCRYPTION_ALGORITHM);
+            cipher.init(Cipher.DECRYPT_MODE, encryptionKey,
+                    new GCMParameterSpec(GCM_TAG_LENGTH, iv));
+            byte[] plaintext = cipher.doFinal(ciphertext);
+
+            List<QueueEntry> entries = MAPPER.readValue(
+                    plaintext, new TypeReference<List<QueueEntry>>() {});
+            for (QueueEntry entry : entries) {
+                if (entry.status() != QueueEntryStatus.COMPLETED) {
+                    memoryQueue.add(entry);
+                }
+                entryIndex.put(entry.id(), entry);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to load offline queue", e);
         }
     }
 
@@ -324,8 +409,15 @@ public class OfflineQueueService {
         persistQueue();
     }
 
-
     // ==================== Inner Types ====================
+
+    /**
+     * Handler for one queue operation type.
+     */
+    @FunctionalInterface
+    public interface OperationHandler {
+        boolean process(QueueEntry entry);
+    }
 
     public enum OperationType {
         CONTRACT_SIGN,
@@ -358,7 +450,7 @@ public class OfflineQueueService {
             Instant createdAt,
             Instant updatedAt,
             String error
-    ) implements Serializable {}
+    ) {}
 
     public record TransferOperation(
             String capsuleId,

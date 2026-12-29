@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "yachaq-control": {
+      "type": "http",
+      "url": "http://localhost:55081/mcp"
+    }
+  }
+}

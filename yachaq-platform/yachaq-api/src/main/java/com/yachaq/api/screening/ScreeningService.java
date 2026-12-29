@@ -123,7 +123,8 @@ public class ScreeningService {
             boolean violated = switch (rule.getRuleCode()) {
                 case "COHORT_MIN_SIZE" -> cohortSize < minCohortSize;
                 case "DURATION_REASONABLE" -> durationDays(request) > 365;
-                case "BUDGET_ESCROW_FUNDED" -> !isEscrowFunded(request);
+                // Escrow is linked after screening. If an escrow is already linked, it must be funded.
+                case "BUDGET_ESCROW_FUNDED" -> request.getEscrowId() != null && !isEscrowFunded(request);
                 case "STATUS_ALLOWED" -> requesterStatusNotActive(request.getRequesterId());
                 case "ACCOUNT_TYPE_ALLOWED" -> requesterAccountTypeNotAllowed(request.getRequesterId());
                 default -> false; // ignore unknown codes; we do not seed unknowns

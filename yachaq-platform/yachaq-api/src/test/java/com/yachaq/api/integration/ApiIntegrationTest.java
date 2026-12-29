@@ -1,6 +1,7 @@
 package com.yachaq.api.integration;
 
 import com.yachaq.api.YachaqApiApplication;
+import com.yachaq.api.auth.JwtTokenService;
 import com.yachaq.core.domain.DSProfile;
 import com.yachaq.core.repository.DSProfileRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,6 +14,7 @@ import org.springframework.http.*;
 import org.springframework.test.context.ActiveProfiles;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +42,9 @@ class ApiIntegrationTest {
     @Autowired
     private DSProfileRepository dsProfileRepository;
 
+    @Autowired
+    private JwtTokenService jwtTokenService;
+
     private String baseUrl;
     private HttpHeaders headers;
     private UUID testDsId;
@@ -57,6 +62,13 @@ class ApiIntegrationTest {
         );
         testProfile = dsProfileRepository.save(testProfile);
         testDsId = testProfile.getId();
+
+        // Endpoints are deny-by-default; send a real signed access token.
+        String accessToken = jwtTokenService.issueTokens(
+                testDsId, UUID.randomUUID(),
+                Set.of("consent:read", "consent:write", "audit:read", "wallet:read"))
+                .accessToken();
+        headers.setBearerAuth(accessToken);
     }
 
     // Health check tests
@@ -85,9 +97,6 @@ class ApiIntegrationTest {
 
     @Test
     void getConsents_withValidDsId_shouldReturnEmptyList() {
-        UUID dsId = UUID.randomUUID();
-        headers.set("X-DS-ID", dsId.toString());
-        
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<Object[]> response = restTemplate.exchange(
             baseUrl + "/consent/contracts",
@@ -104,8 +113,9 @@ class ApiIntegrationTest {
     void getConsent_withInvalidId_shouldReturn404() {
         UUID invalidId = UUID.randomUUID();
         
-        ResponseEntity<Map> response = restTemplate.getForEntity(
-            baseUrl + "/consent/contracts/" + invalidId, Map.class);
+        ResponseEntity<Map> response = restTemplate.exchange(
+            baseUrl + "/consent/contracts/" + invalidId, HttpMethod.GET,
+            new HttpEntity<>(headers), Map.class);
         
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -114,9 +124,6 @@ class ApiIntegrationTest {
 
     @Test
     void getAuditReceipts_withValidDsId_shouldReturnPage() {
-        UUID dsId = UUID.randomUUID();
-        headers.set("X-DS-ID", dsId.toString());
-        
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<Map> response = restTemplate.exchange(
             baseUrl + "/audit/receipts",
@@ -133,8 +140,9 @@ class ApiIntegrationTest {
     void getAuditReceipt_withInvalidId_shouldReturn404() {
         UUID invalidId = UUID.randomUUID();
         
-        ResponseEntity<Map> response = restTemplate.getForEntity(
-            baseUrl + "/audit/receipts/" + invalidId, Map.class);
+        ResponseEntity<Map> response = restTemplate.exchange(
+            baseUrl + "/audit/receipts/" + invalidId, HttpMethod.GET,
+            new HttpEntity<>(headers), Map.class);
         
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -143,9 +151,7 @@ class ApiIntegrationTest {
 
     @Test
     void getBalance_withValidDsId_shouldReturnBalance() {
-        // Use testDsId which has a valid DSProfile in the database
-        headers.set("X-DS-ID", testDsId.toString());
-        
+        // The balance is resolved from the JWT subject (testDsId).
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<Map> response = restTemplate.exchange(
             baseUrl + "/wallet/balance",
@@ -161,9 +167,7 @@ class ApiIntegrationTest {
 
     @Test
     void getPayoutHistory_withValidDsId_shouldReturnList() {
-        // Use testDsId which has a valid DSProfile in the database
-        headers.set("X-DS-ID", testDsId.toString());
-        
+        // The payout history is resolved from the JWT subject (testDsId).
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<Object[]> response = restTemplate.exchange(
             baseUrl + "/wallet/payouts",
@@ -180,9 +184,7 @@ class ApiIntegrationTest {
 
     @Test
     void getSettlementBalance_withValidDsId_shouldReturnBalance() {
-        // Use testDsId which has a valid DSProfile in the database
-        headers.set("X-DS-ID", testDsId.toString());
-        
+        // The balance is resolved from the JWT subject (testDsId).
         HttpEntity<Void> entity = new HttpEntity<>(headers);
         ResponseEntity<Map> response = restTemplate.exchange(
             baseUrl + "/settlement/balance",
@@ -200,8 +202,9 @@ class ApiIntegrationTest {
     void getQueryPlan_withInvalidId_shouldReturn404() {
         UUID invalidId = UUID.randomUUID();
         
-        ResponseEntity<Map> response = restTemplate.getForEntity(
-            baseUrl + "/query/plans/" + invalidId, Map.class);
+        ResponseEntity<Map> response = restTemplate.exchange(
+            baseUrl + "/query/plans/" + invalidId, HttpMethod.GET,
+            new HttpEntity<>(headers), Map.class);
         
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -210,8 +213,9 @@ class ApiIntegrationTest {
     void getTimeCapsule_withInvalidId_shouldReturn404() {
         UUID invalidId = UUID.randomUUID();
         
-        ResponseEntity<Map> response = restTemplate.getForEntity(
-            baseUrl + "/query/capsules/" + invalidId, Map.class);
+        ResponseEntity<Map> response = restTemplate.exchange(
+            baseUrl + "/query/capsules/" + invalidId, HttpMethod.GET,
+            new HttpEntity<>(headers), Map.class);
         
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -219,14 +223,14 @@ class ApiIntegrationTest {
     // Matching API tests
 
     @Test
-    void getMatchingStats_shouldReturnStats() {
+    void getMatchingStats_withUnknownRequest_shouldReturn404() {
         UUID requestId = UUID.randomUUID();
-        
-        ResponseEntity<Map> response = restTemplate.getForEntity(
-            baseUrl + "/matching/stats/" + requestId, Map.class);
-        
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).containsKey("cohortSize");
+
+        ResponseEntity<Map> response = restTemplate.exchange(
+            baseUrl + "/matching/stats/" + requestId, HttpMethod.GET,
+            new HttpEntity<>(headers), Map.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     // Screening API tests

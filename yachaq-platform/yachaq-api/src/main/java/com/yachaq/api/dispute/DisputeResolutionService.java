@@ -1,35 +1,49 @@
 package com.yachaq.api.dispute;
 
 import com.yachaq.api.escrow.EscrowService;
+import com.yachaq.api.escrow.EscrowService.EscrowAccountDto;
+import com.yachaq.core.domain.ConsentContract;
+import com.yachaq.core.domain.DisputeEvidenceRecord;
+import com.yachaq.core.domain.DisputeRecord;
+import com.yachaq.core.repository.ConsentContractRepository;
+import com.yachaq.core.repository.DisputeEvidenceRecordRepository;
+import com.yachaq.core.repository.DisputeRecordRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Dispute Resolution Service for handling disputes between DS and Requesters.
- * Provides evidence-based dispute flow, escrow holds, and resolution.
- * 
+ * Persists disputes and evidence in the database and moves real escrow funds.
+ *
  * Security: All disputes are evidence-based and audited.
- * Performance: Dispute processing is async where possible.
- * 
  * Validates: Requirements 351.1, 351.2, 351.3, 351.4, 351.5
  */
 @Service
 public class DisputeResolutionService {
 
+    private final DisputeRecordRepository disputeRepository;
+    private final DisputeEvidenceRecordRepository evidenceRepository;
     private final EscrowService escrowService;
-    
-    // In-memory storage for disputes (in production, use database)
-    private final Map<String, Dispute> disputes = new ConcurrentHashMap<>();
-    private final Map<String, List<DisputeEvidence>> evidenceStore = new ConcurrentHashMap<>();
+    private final ConsentContractRepository consentContractRepository;
 
-    public DisputeResolutionService(EscrowService escrowService) {
+    public DisputeResolutionService(
+            DisputeRecordRepository disputeRepository,
+            DisputeEvidenceRecordRepository evidenceRepository,
+            EscrowService escrowService,
+            ConsentContractRepository consentContractRepository) {
+        this.disputeRepository = disputeRepository;
+        this.evidenceRepository = evidenceRepository;
         this.escrowService = escrowService;
+        this.consentContractRepository = consentContractRepository;
     }
 
     // ==================== Task 96.1: Dispute Filing ====================
@@ -43,41 +57,33 @@ public class DisputeResolutionService {
         Objects.requireNonNull(request, "Request cannot be null");
         validateDisputeRequest(request);
 
-        String disputeId = UUID.randomUUID().toString();
         Instant now = Instant.now();
+        Instant deadline = now.plus(30, ChronoUnit.DAYS);
 
-        // Create dispute
-        Dispute dispute = new Dispute(
-                disputeId,
+        DisputeRecord dispute = DisputeRecord.create(
                 request.contractId(),
                 request.capsuleId(),
                 request.filedBy(),
                 request.filedAgainst(),
-                request.disputeType(),
+                request.disputeType().name(),
                 request.description(),
-                DisputeStatus.FILED,
+                DisputeStatus.FILED.name(),
                 now,
-                now.plus(30, ChronoUnit.DAYS), // 30 day resolution deadline
-                null,
-                null,
-                BigDecimal.ZERO
+                deadline
         );
+        dispute = disputeRepository.save(dispute);
 
-        disputes.put(disputeId, dispute);
-        evidenceStore.put(disputeId, new ArrayList<>());
-
-        // Add initial evidence if provided
         if (request.initialEvidence() != null && !request.initialEvidence().isEmpty()) {
             for (EvidenceSubmission evidence : request.initialEvidence()) {
-                addEvidence(disputeId, evidence);
+                addEvidence(dispute.getId().toString(), evidence);
             }
         }
 
         return new DisputeFilingResult(
                 true,
-                disputeId,
+                dispute.getId().toString(),
                 "Dispute filed successfully",
-                dispute.resolutionDeadline()
+                deadline
         );
     }
 
@@ -90,108 +96,125 @@ public class DisputeResolutionService {
         Objects.requireNonNull(disputeId, "Dispute ID cannot be null");
         Objects.requireNonNull(submission, "Submission cannot be null");
 
-        Dispute dispute = disputes.get(disputeId);
+        DisputeRecord dispute = findDispute(disputeId).orElse(null);
         if (dispute == null) {
             return new EvidenceAddResult(false, null, "Dispute not found");
         }
 
-        if (dispute.status() == DisputeStatus.RESOLVED || dispute.status() == DisputeStatus.CLOSED) {
+        DisputeStatus status = DisputeStatus.valueOf(dispute.getStatus());
+        if (status == DisputeStatus.RESOLVED || status == DisputeStatus.CLOSED) {
             return new EvidenceAddResult(false, null, "Cannot add evidence to resolved dispute");
         }
 
-        String evidenceId = UUID.randomUUID().toString();
-        DisputeEvidence evidence = new DisputeEvidence(
-                evidenceId,
-                disputeId,
+        DisputeEvidenceRecord evidence = DisputeEvidenceRecord.create(
+                dispute.getId(),
                 submission.submittedBy(),
-                submission.evidenceType(),
+                submission.evidenceType().name(),
                 submission.description(),
                 submission.dataHash(),
                 submission.attachmentUrl(),
                 Instant.now(),
                 false
         );
+        evidence = evidenceRepository.save(evidence);
 
-        evidenceStore.computeIfAbsent(disputeId, k -> new ArrayList<>()).add(evidence);
-
-        return new EvidenceAddResult(true, evidenceId, "Evidence added successfully");
+        return new EvidenceAddResult(true, evidence.getId().toString(), "Evidence added successfully");
     }
 
     // ==================== Task 96.2: Escrow Hold ====================
 
     /**
-     * Places escrow on hold for a dispute.
+     * Locks the escrow funds tied to the dispute contract.
      * Requirement 351.3: Hold relevant escrow during dispute.
      */
     @Transactional
-    public EscrowHoldResult holdEscrow(String disputeId) {
+    public EscrowHoldResult holdEscrow(String disputeId, UUID dsId) {
         Objects.requireNonNull(disputeId, "Dispute ID cannot be null");
 
-        Dispute dispute = disputes.get(disputeId);
+        DisputeRecord dispute = findDispute(disputeId).orElse(null);
         if (dispute == null) {
             return new EscrowHoldResult(false, "Dispute not found", null);
         }
 
-        if (dispute.status() != DisputeStatus.FILED && dispute.status() != DisputeStatus.UNDER_REVIEW) {
+        DisputeStatus status = DisputeStatus.valueOf(dispute.getStatus());
+        if (status != DisputeStatus.FILED && status != DisputeStatus.UNDER_REVIEW) {
             return new EscrowHoldResult(false, "Dispute not in valid state for escrow hold", null);
         }
 
-        // Update dispute status
-        Dispute updated = new Dispute(
-                dispute.id(),
-                dispute.contractId(),
-                dispute.capsuleId(),
-                dispute.filedBy(),
-                dispute.filedAgainst(),
-                dispute.disputeType(),
-                dispute.description(),
-                DisputeStatus.ESCROW_HELD,
-                dispute.filedAt(),
-                dispute.resolutionDeadline(),
-                dispute.resolvedAt(),
-                dispute.resolution(),
-                dispute.escrowAmount()
-        );
-        disputes.put(disputeId, updated);
+        UUID contractId;
+        try {
+            contractId = UUID.fromString(dispute.getContractId());
+        } catch (IllegalArgumentException e) {
+            return new EscrowHoldResult(false, "Contract ID is not a valid UUID", null);
+        }
 
-        // In production, this would call escrowService.holdFunds()
-        BigDecimal heldAmount = BigDecimal.valueOf(1000); // Placeholder
+        ConsentContract contract = consentContractRepository.findById(contractId).orElse(null);
+        if (contract == null) {
+            return new EscrowHoldResult(false, "Consent contract not found", null);
+        }
 
-        return new EscrowHoldResult(true, "Escrow held successfully", heldAmount);
+        requireContractOwner(contract, dsId);
+
+        EscrowAccountDto escrow = escrowService.getEscrowByRequestId(contract.getRequestId()).orElse(null);
+        if (escrow == null) {
+            return new EscrowHoldResult(false, "Escrow account not found", null);
+        }
+
+        BigDecimal available = escrow.fundedAmount()
+                .subtract(escrow.lockedAmount())
+                .subtract(escrow.releasedAmount());
+        BigDecimal holdAmount = contract.getCompensationAmount().min(available);
+        if (holdAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return new EscrowHoldResult(false, "No escrow funds available to hold", null);
+        }
+
+        escrowService.lockEscrow(escrow.id(), holdAmount);
+        dispute.markEscrowHeld(escrow.id(), holdAmount, DisputeStatus.ESCROW_HELD.name());
+        disputeRepository.save(dispute);
+
+        return new EscrowHoldResult(true, "Escrow held successfully", holdAmount);
     }
 
     /**
      * Gets the escrow status for a dispute.
      */
     public EscrowStatus getEscrowStatus(String disputeId) {
-        Dispute dispute = disputes.get(disputeId);
+        DisputeRecord dispute = findDispute(disputeId).orElse(null);
         if (dispute == null) {
             return new EscrowStatus(false, BigDecimal.ZERO, "Dispute not found");
         }
 
-        boolean isHeld = dispute.status() == DisputeStatus.ESCROW_HELD;
-        return new EscrowStatus(isHeld, dispute.escrowAmount(), 
+        boolean isHeld = DisputeStatus.ESCROW_HELD.name().equals(dispute.getStatus());
+        return new EscrowStatus(isHeld, dispute.getEscrowAmount(),
                 isHeld ? "Escrow is held" : "Escrow not held");
     }
 
     // ==================== Task 96.3: Dispute Resolution ====================
 
     /**
-     * Resolves a dispute.
+     * Resolves a dispute and executes the real escrow action.
      * Requirement 351.4: Release or refund escrow per decision.
      */
     @Transactional
-    public ResolutionResult resolveDispute(String disputeId, ResolutionDecision decision) {
+    public ResolutionResult resolveDispute(String disputeId, ResolutionDecision decision, UUID dsId) {
         Objects.requireNonNull(disputeId, "Dispute ID cannot be null");
         Objects.requireNonNull(decision, "Decision cannot be null");
 
-        Dispute dispute = disputes.get(disputeId);
+        DisputeRecord dispute = findDispute(disputeId).orElse(null);
         if (dispute == null) {
             return new ResolutionResult(false, "Dispute not found", null, null);
         }
 
-        if (dispute.status() == DisputeStatus.RESOLVED || dispute.status() == DisputeStatus.CLOSED) {
+        requireOwnedContract(dispute, dsId);
+
+        DisputeStatus currentStatus = DisputeStatus.valueOf(dispute.getStatus());
+        if (currentStatus == DisputeStatus.RESOLVED || currentStatus == DisputeStatus.CLOSED) {
             return new ResolutionResult(false, "Dispute already resolved", null, null);
+        }
+
+        EscrowActionResult escrowResult = executeEscrowAction(dispute, decision.escrowAction());
+        if (!escrowResult.success()) {
+            return new ResolutionResult(false, "Escrow action failed: " + escrowResult.message(), null, escrowResult);
         }
 
         Instant now = Instant.now();
@@ -204,26 +227,16 @@ public class DisputeResolutionService {
                 now
         );
 
-        // Update dispute
-        Dispute resolved = new Dispute(
-                dispute.id(),
-                dispute.contractId(),
-                dispute.capsuleId(),
-                dispute.filedBy(),
-                dispute.filedAgainst(),
-                dispute.disputeType(),
-                dispute.description(),
-                DisputeStatus.RESOLVED,
-                dispute.filedAt(),
-                dispute.resolutionDeadline(),
+        dispute.resolve(
+                DisputeStatus.RESOLVED.name(),
                 now,
-                resolution,
-                dispute.escrowAmount()
+                decision.outcome().name(),
+                decision.reasoning(),
+                decision.escrowAction().name(),
+                decision.penaltyAmount(),
+                decision.resolvedBy()
         );
-        disputes.put(disputeId, resolved);
-
-        // Execute escrow action
-        EscrowActionResult escrowResult = executeEscrowAction(dispute, decision.escrowAction());
+        disputeRepository.save(dispute);
 
         return new ResolutionResult(
                 true,
@@ -237,15 +250,16 @@ public class DisputeResolutionService {
      * Gets dispute details.
      */
     public Optional<Dispute> getDispute(String disputeId) {
-        return Optional.ofNullable(disputes.get(disputeId));
+        return findDispute(disputeId).map(this::toDispute);
     }
 
     /**
      * Gets disputes for a party.
      */
     public List<Dispute> getDisputesForParty(UUID partyId) {
-        return disputes.values().stream()
-                .filter(d -> d.filedBy().equals(partyId) || d.filedAgainst().equals(partyId))
+        return disputeRepository.findByFiledByOrFiledAgainstOrderByFiledAtDesc(partyId, partyId)
+                .stream()
+                .map(this::toDispute)
                 .toList();
     }
 
@@ -253,10 +267,53 @@ public class DisputeResolutionService {
      * Gets evidence for a dispute.
      */
     public List<DisputeEvidence> getEvidence(String disputeId) {
-        return evidenceStore.getOrDefault(disputeId, List.of());
+        UUID id;
+        try {
+            id = UUID.fromString(disputeId);
+        } catch (IllegalArgumentException e) {
+            return List.of();
+        }
+        return evidenceRepository.findByDisputeIdOrderBySubmittedAtAsc(id)
+                .stream()
+                .map(this::toEvidence)
+                .toList();
     }
 
     // ==================== Private Helper Methods ====================
+
+    /**
+     * Requires the authenticated DS (JWT subject) to own the consent contract
+     * that the dispute belongs to. Fails closed when the contract cannot be resolved.
+     */
+    private ConsentContract requireOwnedContract(DisputeRecord dispute, UUID dsId) {
+        UUID contractId;
+        try {
+            contractId = UUID.fromString(dispute.getContractId());
+        } catch (IllegalArgumentException e) {
+            throw new UnauthorizedDisputeAccessException("Not authorized to access this dispute");
+        }
+        ConsentContract contract = consentContractRepository.findById(contractId)
+                .orElseThrow(() -> new UnauthorizedDisputeAccessException(
+                        "Not authorized to access this dispute"));
+        requireContractOwner(contract, dsId);
+        return contract;
+    }
+
+    private void requireContractOwner(ConsentContract contract, UUID dsId) {
+        if (dsId == null || !dsId.equals(contract.getDsId())) {
+            throw new UnauthorizedDisputeAccessException("Not authorized to access this dispute");
+        }
+    }
+
+    private Optional<DisputeRecord> findDispute(String disputeId) {
+        UUID id;
+        try {
+            id = UUID.fromString(disputeId);
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+        return disputeRepository.findById(id);
+    }
 
     private void validateDisputeRequest(DisputeRequest request) {
         if (request.contractId() == null || request.contractId().isBlank()) {
@@ -276,15 +333,100 @@ public class DisputeResolutionService {
         }
     }
 
-    private EscrowActionResult executeEscrowAction(Dispute dispute, EscrowAction action) {
-        return switch (action) {
-            case RELEASE_TO_DS -> new EscrowActionResult(true, "Escrow released to DS", dispute.escrowAmount());
-            case REFUND_TO_REQUESTER -> new EscrowActionResult(true, "Escrow refunded to requester", dispute.escrowAmount());
-            case SPLIT -> new EscrowActionResult(true, "Escrow split between parties", 
-                    dispute.escrowAmount().divide(BigDecimal.valueOf(2)));
-            case FORFEIT -> new EscrowActionResult(true, "Escrow forfeited", BigDecimal.ZERO);
-            case HOLD -> new EscrowActionResult(true, "Escrow remains held", dispute.escrowAmount());
-        };
+    private Dispute toDispute(DisputeRecord d) {
+        DisputeResolution resolution = null;
+        if (d.getResolutionOutcome() != null) {
+            resolution = new DisputeResolution(
+                    ResolutionOutcome.valueOf(d.getResolutionOutcome()),
+                    d.getResolutionReasoning(),
+                    EscrowAction.valueOf(d.getResolutionEscrowAction()),
+                    d.getResolutionPenaltyAmount() == null ? BigDecimal.ZERO : d.getResolutionPenaltyAmount(),
+                    d.getResolvedBy(),
+                    d.getResolvedAt()
+            );
+        }
+        return new Dispute(
+                d.getId().toString(),
+                d.getContractId(),
+                d.getCapsuleId(),
+                d.getFiledBy(),
+                d.getFiledAgainst(),
+                DisputeType.valueOf(d.getDisputeType()),
+                d.getDescription(),
+                DisputeStatus.valueOf(d.getStatus()),
+                d.getFiledAt(),
+                d.getResolutionDeadline(),
+                d.getResolvedAt(),
+                resolution,
+                d.getEscrowAmount()
+        );
+    }
+
+    private DisputeEvidence toEvidence(DisputeEvidenceRecord e) {
+        return new DisputeEvidence(
+                e.getId().toString(),
+                e.getDisputeId().toString(),
+                e.getSubmittedBy(),
+                EvidenceType.valueOf(e.getEvidenceType()),
+                e.getDescription(),
+                e.getDataHash(),
+                e.getAttachmentUrl(),
+                e.getSubmittedAt(),
+                e.isVerified()
+        );
+    }
+
+    private EscrowActionResult executeEscrowAction(DisputeRecord dispute, EscrowAction action) {
+        if (action == null) {
+            return new EscrowActionResult(false, "Escrow action is required", BigDecimal.ZERO);
+        }
+        if (action == EscrowAction.HOLD) {
+            return new EscrowActionResult(true, "Escrow remains held", dispute.getEscrowAmount());
+        }
+
+        UUID escrowId = dispute.getEscrowAccountId();
+        BigDecimal heldAmount = dispute.getEscrowAmount();
+        if (escrowId == null || heldAmount == null || heldAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            return new EscrowActionResult(false, "Escrow is not held for this dispute", BigDecimal.ZERO);
+        }
+
+        try {
+            EscrowAccountDto escrow = escrowService.getEscrow(escrowId);
+            UUID dsId = escrow.requesterId().equals(dispute.getFiledBy())
+                    ? dispute.getFiledAgainst()
+                    : dispute.getFiledBy();
+
+            return switch (action) {
+                case RELEASE_TO_DS -> {
+                    escrowService.releaseEscrow(escrowId, heldAmount, dsId);
+                    yield new EscrowActionResult(true, "Escrow released to DS", heldAmount);
+                }
+                case REFUND_TO_REQUESTER -> {
+                    escrowService.refundEscrow(escrowId, heldAmount, escrow.requesterId());
+                    yield new EscrowActionResult(true, "Escrow refunded to requester", heldAmount);
+                }
+                case FORFEIT -> {
+                    // The disputed holdback is taken from the DS and returned to the requester.
+                    escrowService.refundEscrow(escrowId, heldAmount, escrow.requesterId());
+                    yield new EscrowActionResult(true, "Escrow forfeited to requester", heldAmount);
+                }
+                case SPLIT -> {
+                    BigDecimal releaseAmount = heldAmount.divide(BigDecimal.valueOf(2), 4, RoundingMode.DOWN);
+                    BigDecimal refundAmount = heldAmount.subtract(releaseAmount);
+                    if (releaseAmount.compareTo(BigDecimal.ZERO) > 0) {
+                        escrowService.releaseEscrow(escrowId, releaseAmount, dsId);
+                    }
+                    if (refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+                        escrowService.refundEscrow(escrowId, refundAmount, escrow.requesterId());
+                    }
+                    yield new EscrowActionResult(true, "Escrow split between parties", releaseAmount);
+                }
+                case HOLD -> new EscrowActionResult(true, "Escrow remains held", heldAmount);
+            };
+        } catch (RuntimeException e) {
+            // Roll back the transaction so a partial escrow move cannot commit.
+            throw new IllegalStateException("Escrow action failed: " + e.getMessage(), e);
+        }
     }
 
     // ==================== Inner Types ====================
@@ -353,12 +495,12 @@ public class DisputeResolutionService {
     ) {}
 
     public enum DisputeType {
-        DATA_QUALITY,           // Data quality issues
-        NON_DELIVERY,           // Capsule not delivered
-        UNAUTHORIZED_USE,       // Data used outside consent
-        PAYMENT_DISPUTE,        // Payment not received
-        CONTRACT_VIOLATION,     // Contract terms violated
-        PRIVACY_BREACH          // Privacy violation
+        DATA_QUALITY,
+        NON_DELIVERY,
+        UNAUTHORIZED_USE,
+        PAYMENT_DISPUTE,
+        CONTRACT_VIOLATION,
+        PRIVACY_BREACH
     }
 
     public enum DisputeStatus {
@@ -434,4 +576,8 @@ public class DisputeResolutionService {
             String message,
             BigDecimal amount
     ) {}
+
+    public static class UnauthorizedDisputeAccessException extends RuntimeException {
+        public UnauthorizedDisputeAccessException(String message) { super(message); }
+    }
 }

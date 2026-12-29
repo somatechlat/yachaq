@@ -28,7 +28,7 @@ class LocalVaultPropertyTest {
         // Property: Data stored and retrieved must be identical
         // Validates: Requirement 307.1, 307.2
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         String rawRef = vault.put(data, metadata, ALLOWED_MODULE);
@@ -41,7 +41,7 @@ class LocalVaultPropertyTest {
     void property70_eachPutGeneratesUniqueRef(@ForAll("randomData") byte[] data) {
         // Property: Each put generates a unique raw_ref
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         String ref1 = vault.put(data, metadata, ALLOWED_MODULE);
@@ -58,7 +58,7 @@ class LocalVaultPropertyTest {
         // Property: Deleted data cannot be retrieved
         // Validates: Requirement 307.3
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         String rawRef = vault.put(data, metadata, ALLOWED_MODULE);
@@ -76,7 +76,7 @@ class LocalVaultPropertyTest {
         // Property: Crypto-shred makes all associated data unrecoverable
         // Validates: Requirement 307.3
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         // Store multiple items
@@ -101,7 +101,7 @@ class LocalVaultPropertyTest {
         // Property: Unauthorized modules cannot access vault
         // Validates: Requirement 307.5
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         String rawRef = vault.put(data, metadata, ALLOWED_MODULE);
@@ -114,7 +114,7 @@ class LocalVaultPropertyTest {
     void property71_nullModuleIsRejected(@ForAll("randomData") byte[] data) {
         // Property: Null caller module is rejected
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         assertThatThrownBy(() -> vault.put(data, metadata, null))
@@ -125,7 +125,7 @@ class LocalVaultPropertyTest {
     void property71_blankModuleIsRejected(@ForAll("randomData") byte[] data) {
         // Property: Blank caller module is rejected
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         assertThatThrownBy(() -> vault.put(data, metadata, "   "))
@@ -160,7 +160,7 @@ class LocalVaultPropertyTest {
     void property73_metadataIsPreserved(@ForAll("randomData") byte[] data) {
         // Property: Metadata is preserved correctly
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = new VaultMetadata(
                 "test_source",
                 "test_record",
@@ -183,7 +183,7 @@ class LocalVaultPropertyTest {
     void property73_vaultSizeTracksEntries(@ForAll("smallDataList") List<byte[]> dataList) {
         // Property: Vault size accurately tracks entries
         
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         List<String> refs = new ArrayList<>();
@@ -214,17 +214,21 @@ class LocalVaultPropertyTest {
         return randomData().list().ofMinSize(1).ofMaxSize(10);
     }
 
-    private SecretKey generateKey() throws Exception {
-        KeyGenerator keyGen = KeyGenerator.getInstance("AES");
-        keyGen.init(256);
-        return keyGen.generateKey();
+    private SecretKey generateKey() {
+        try {
+            KeyGenerator keyGen = KeyGenerator.getInstance("AES");
+            keyGen.init(256);
+            return keyGen.generateKey();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to generate test key", e);
+        }
     }
 
     // ==================== Edge Case Tests ====================
 
     @Test
     void put_rejectsNullData() {
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
         
         assertThatThrownBy(() -> vault.put(null, metadata, ALLOWED_MODULE))
@@ -233,7 +237,7 @@ class LocalVaultPropertyTest {
 
     @Test
     void get_rejectsNullRef() {
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         
         assertThatThrownBy(() -> vault.get(null, ALLOWED_MODULE))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -241,7 +245,7 @@ class LocalVaultPropertyTest {
 
     @Test
     void get_rejectsBlankRef() {
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         
         assertThatThrownBy(() -> vault.get("   ", ALLOWED_MODULE))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -249,7 +253,7 @@ class LocalVaultPropertyTest {
 
     @Test
     void get_throwsForNonExistentRef() {
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         
         assertThatThrownBy(() -> vault.get("vault:nonexistent", ALLOWED_MODULE))
                 .isInstanceOf(VaultException.class)
@@ -258,7 +262,7 @@ class LocalVaultPropertyTest {
 
     @Test
     void delete_handlesNonExistentRef() {
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         
         // Should not throw
         vault.delete("vault:nonexistent", ALLOWED_MODULE);
@@ -266,7 +270,7 @@ class LocalVaultPropertyTest {
 
     @Test
     void cryptoShred_rejectsNullKeyId() {
-        LocalVault vault = new LocalVault();
+        LocalVault vault = new LocalVault(generateKey(), Set.of(ALLOWED_MODULE));
         
         assertThatThrownBy(() -> vault.cryptoShred(null, ALLOWED_MODULE))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -291,15 +295,13 @@ class LocalVaultPropertyTest {
     }
 
     @Test
-    void vault_allowsAllModulesWhenEmpty() throws Exception {
-        // Empty allowed modules set means all modules allowed
+    void vault_deniesAllModulesWhenEmpty() throws Exception {
+        // Empty allowed modules set denies every module (fail closed)
         LocalVault vault = new LocalVault(generateKey(), Set.of());
         VaultMetadata metadata = VaultMetadata.of("test", "test_record");
-        
-        String ref = vault.put(new byte[]{1, 2, 3}, metadata, "any_module");
-        byte[] data = vault.get(ref, "any_module");
-        
-        assertThat(data).isEqualTo(new byte[]{1, 2, 3});
+
+        assertThatThrownBy(() -> vault.put(new byte[]{1, 2, 3}, metadata, "any_module"))
+                .isInstanceOf(VaultAccessDeniedException.class);
     }
 
     @Test

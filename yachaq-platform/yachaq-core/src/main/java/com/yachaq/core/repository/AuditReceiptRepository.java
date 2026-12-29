@@ -38,6 +38,23 @@ public interface AuditReceiptRepository extends JpaRepository<AuditReceipt, UUID
      * Find receipts by event type.
      */
     Page<AuditReceipt> findByEventTypeOrderByTimestampDesc(EventType eventType, Pageable pageable);
+
+    /**
+     * Find receipts by actor and event type.
+     */
+    Page<AuditReceipt> findByActorIdAndEventTypeOrderByTimestampDesc(
+            UUID actorId, EventType eventType, Pageable pageable);
+
+    /**
+     * Find receipts by actor in a time range.
+     */
+    @Query("SELECT r FROM AuditReceipt r WHERE r.actorId = :actorId " +
+           "AND r.timestamp >= :start AND r.timestamp <= :end ORDER BY r.timestamp DESC")
+    Page<AuditReceipt> findByActorIdAndTimestampRange(
+            @Param("actorId") UUID actorId,
+            @Param("start") Instant start,
+            @Param("end") Instant end,
+            Pageable pageable);
     
     /**
      * Find receipts in time range.

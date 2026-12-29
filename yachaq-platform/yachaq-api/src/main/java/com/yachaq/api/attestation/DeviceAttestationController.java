@@ -1,8 +1,11 @@
 package com.yachaq.api.attestation;
 
+import com.yachaq.api.security.JwtAuthenticationFilter.AuthenticatedPrincipal;
 import com.yachaq.core.domain.DeviceAttestation;
 import com.yachaq.core.domain.DeviceAttestation.Platform;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.validation.Valid;
@@ -12,7 +15,8 @@ import java.util.UUID;
 
 /**
  * REST controller for device attestation operations.
- * 
+ * Device operations require the authenticated DS to own the device.
+ *
  * Validates: Requirements 217.1, 217.2, 217.3, 217.4, 217.5
  */
 @RestController
@@ -41,10 +45,12 @@ public class DeviceAttestationController {
      */
     @PostMapping("/collect")
     public ResponseEntity<AttestationResponse> collectAttestation(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @Valid @RequestBody CollectAttestationRequest request) {
-        
+
         DeviceAttestation attestation = attestationService.collectAttestation(
                 request.deviceId(),
+                principal.dsId(),
                 request.platform(),
                 request.attestationProof(),
                 request.nonce()
@@ -59,9 +65,11 @@ public class DeviceAttestationController {
      */
     @PostMapping("/{attestationId}/verify")
     public ResponseEntity<AttestationResponse> verifyAttestation(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID attestationId) {
-        
-        DeviceAttestation attestation = attestationService.verifyAttestation(attestationId);
+
+        DeviceAttestation attestation =
+                attestationService.verifyAttestation(attestationId, principal.dsId());
         return ResponseEntity.ok(AttestationResponse.from(attestation));
     }
 
@@ -70,9 +78,10 @@ public class DeviceAttestationController {
      */
     @GetMapping("/device/{deviceId}/status")
     public ResponseEntity<DeviceAttestationService.AttestationStatusResult> getStatus(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID deviceId) {
-        
-        var status = attestationService.getAttestationStatus(deviceId);
+
+        var status = attestationService.getAttestationStatus(deviceId, principal.dsId());
         return ResponseEntity.ok(status);
     }
 
@@ -82,9 +91,10 @@ public class DeviceAttestationController {
      */
     @PostMapping("/device/{deviceId}/refresh")
     public ResponseEntity<NonceResponse> refreshAttestation(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID deviceId) {
-        
-        String nonce = attestationService.refreshAttestation(deviceId);
+
+        String nonce = attestationService.refreshAttestation(deviceId, principal.dsId());
         return ResponseEntity.ok(new NonceResponse(nonce));
     }
 
@@ -119,4 +129,32 @@ public class DeviceAttestationController {
             );
         }
     }
+
+    // Exception handlers
+    @ExceptionHandler(DeviceAttestationService.UnauthorizedAttestationAccessException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(
+            DeviceAttestationService.UnauthorizedAttestationAccessException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ErrorResponse("ATTEST_003", e.getMessage()));
+    }
+
+    @ExceptionHandler({
+            DeviceAttestationService.DeviceNotFoundException.class,
+            DeviceAttestationService.AttestationNotFoundException.class
+    })
+    public ResponseEntity<ErrorResponse> handleNotFound(RuntimeException e) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ErrorResponse("ATTEST_001", e.getMessage()));
+    }
+
+    @ExceptionHandler({
+            DeviceAttestationService.AttestationReplayException.class,
+            IllegalArgumentException.class
+    })
+    public ResponseEntity<ErrorResponse> handleBadRequest(RuntimeException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ErrorResponse("ATTEST_002", e.getMessage()));
+    }
+
+    public record ErrorResponse(String code, String message) {}
 }

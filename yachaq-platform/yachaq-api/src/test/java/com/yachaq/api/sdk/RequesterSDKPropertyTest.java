@@ -15,9 +15,11 @@ import com.yachaq.api.vetting.RequesterVettingService.BondRequirement;
 import com.yachaq.api.vetting.RequesterVettingService.RequestRiskAssessment;
 import com.yachaq.api.vetting.RequesterVettingService.RequestTypeCheck;
 import com.yachaq.api.vetting.RequesterVettingService.RestrictionCheckResult;
+import com.yachaq.core.domain.Account;
 import com.yachaq.core.domain.RequesterTier;
 import com.yachaq.core.domain.RequesterTier.Tier;
 import com.yachaq.core.domain.RequesterTier.VerificationLevel;
+import com.yachaq.core.repository.AccountRepository;
 import com.yachaq.core.repository.RequesterTierRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,6 +62,9 @@ class RequesterSDKPropertyTest {
     private RequesterTierRepository tierRepository;
 
     @Autowired
+    private AccountRepository accountRepository;
+
+    @Autowired
     private RequesterVettingService vettingService;
 
     @Autowired
@@ -73,6 +78,19 @@ class RequesterSDKPropertyTest {
 
     @Autowired
     private RequesterSDK sdk;
+
+    /**
+     * Creates a real requester account in the database.
+     * requester_tiers has a foreign key to accounts, so the account must exist first.
+     */
+    private UUID createRequesterAccount() {
+        Account account = Account.createRequesterCommercial(
+                "requester-" + UUID.randomUUID() + "@test.yachaq",
+                "Test Requester",
+                "Test Org");
+        accountRepository.saveAndFlush(account);
+        return account.getId();
+    }
 
     /**
      * Creates a real RequesterTier in the database for testing.
@@ -168,7 +186,7 @@ class RequesterSDKPropertyTest {
     @ParameterizedTest(name = "checkRestrictions for tier={0} with budget={1}")
     @MethodSource("tierBudgetCombinations")
     void checkRestrictions_alwaysReturnsConsistentResult(Tier tier, BigDecimal budget) {
-        UUID requesterId = UUID.randomUUID();
+        UUID requesterId = createRequesterAccount();
         createRealTier(requesterId, tier);
 
         RequestTypeCheck check = new RequestTypeCheck(
@@ -209,7 +227,7 @@ class RequesterSDKPropertyTest {
     @ParameterizedTest(name = "checkRestrictions for tier={0} with outputMode={1}")
     @MethodSource("tierOutputModeCombinations")
     void checkRestrictions_deniesDisallowedOutputModes(Tier tier, String outputMode) {
-        UUID requesterId = UUID.randomUUID();
+        UUID requesterId = createRequesterAccount();
         createRealTier(requesterId, tier);
 
         RequestTypeCheck check = new RequestTypeCheck(
@@ -263,7 +281,7 @@ class RequesterSDKPropertyTest {
     @ParameterizedTest(name = "bondRequirement for tier={0} sensitiveData={1} requiresExport={2}")
     @MethodSource("bondRiskCombinations")
     void bondRequirement_scalesWithRisk(Tier tier, boolean sensitiveData, boolean requiresExport) {
-        UUID requesterId = UUID.randomUUID();
+        UUID requesterId = createRequesterAccount();
         createRealTier(requesterId, tier);
 
         RequestRiskAssessment lowRisk = new RequestRiskAssessment(
@@ -304,7 +322,7 @@ class RequesterSDKPropertyTest {
     @ParameterizedTest(name = "bondRequirement tier discount for tier={0}")
     @EnumSource(Tier.class)
     void bondRequirement_tierDiscountApplied(Tier tier) {
-        UUID requesterId = UUID.randomUUID();
+        UUID requesterId = createRequesterAccount();
         createRealTier(requesterId, tier);
 
         RequestRiskAssessment assessment = new RequestRiskAssessment(

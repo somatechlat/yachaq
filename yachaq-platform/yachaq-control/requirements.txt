@@ -1,0 +1,4 @@
+Django==6.1.4
+mcp==2.4.1
+psycopg[binary]==3.3.11
+uvicorn==0.58.0

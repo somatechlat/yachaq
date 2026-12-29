@@ -3,7 +3,11 @@ package com.yachaq.api.audit;
 import com.yachaq.core.domain.AuditReceipt;
 import com.yachaq.core.domain.AuditReceipt.ActorType;
 import com.yachaq.core.domain.AuditReceipt.EventType;
+import com.yachaq.core.domain.ConsentContract;
+import com.yachaq.core.domain.Device;
 import com.yachaq.core.repository.AuditReceiptRepository;
+import com.yachaq.core.repository.ConsentContractRepository;
+import com.yachaq.core.repository.DeviceRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,12 +32,19 @@ import java.util.*;
 public class AuditService {
 
     private final AuditReceiptRepository auditRepository;
-    
+    private final DeviceRepository deviceRepository;
+    private final ConsentContractRepository consentContractRepository;
+
     // Batch size for Merkle tree anchoring
     private static final int MERKLE_BATCH_SIZE = 100;
 
-    public AuditService(AuditReceiptRepository auditRepository) {
+    public AuditService(
+            AuditReceiptRepository auditRepository,
+            DeviceRepository deviceRepository,
+            ConsentContractRepository consentContractRepository) {
         this.auditRepository = auditRepository;
+        this.deviceRepository = deviceRepository;
+        this.consentContractRepository = consentContractRepository;
     }
 
     /**
@@ -211,10 +222,123 @@ public class AuditService {
     }
 
     /**
-     * Gets receipts for a consent contract.
+     * Gets a receipt only when the DS owns it or owns the related resource.
+     */
+    public AuditReceipt getReceiptForDs(UUID receiptId, UUID dsId) {
+        AuditReceipt receipt = getReceipt(receiptId);
+        ensureReceiptAccess(receipt, dsId);
+        return receipt;
+    }
+
+    /**
+     * Gets receipts for a resource, limited to what the DS may see.
+     */
+    public List<AuditReceipt> getReceiptsByResourceForDs(UUID resourceId, UUID dsId) {
+        List<AuditReceipt> receipts = auditRepository.findByResourceIdOrderByTimestampDesc(resourceId);
+
+        Optional<Device> device = deviceRepository.findById(resourceId);
+        if (device.isPresent()) {
+            if (dsId == null || !dsId.equals(device.get().getDsId())) {
+                throw new AuditAccessDeniedException("Not authorized to access receipts for this resource");
+            }
+            return receipts;
+        }
+
+        Optional<ConsentContract> contract = consentContractRepository.findById(resourceId);
+        if (contract.isPresent()) {
+            if (dsId == null || !dsId.equals(contract.get().getDsId())) {
+                throw new AuditAccessDeniedException("Not authorized to access receipts for this resource");
+            }
+            return receipts;
+        }
+
+        // Unknown resource type: only show receipts that the DS produced.
+        return receipts.stream()
+                .filter(r -> dsId != null && dsId.equals(r.getActorId()))
+                .toList();
+    }
+
+    /**
+     * Gets receipts by event type, limited to the DS actor.
+     */
+    public Page<AuditReceipt> getReceiptsByEventTypeForDs(
+            EventType eventType, UUID dsId, Pageable pageable) {
+        return auditRepository.findByActorIdAndEventTypeOrderByTimestampDesc(dsId, eventType, pageable);
+    }
+
+    /**
+     * Gets receipts in a time range, limited to the DS actor.
+     */
+    public Page<AuditReceipt> getReceiptsByTimeRangeForDs(
+            Instant start, Instant end, UUID dsId, Pageable pageable) {
+        return auditRepository.findByActorIdAndTimestampRange(dsId, start, end, pageable);
+    }
+
+    /**
+     * Gets receipts for a consent contract the DS owns.
+     */
+    public List<AuditReceipt> getReceiptsByConsentForDs(UUID contractId, UUID dsId) {
+        Optional<ConsentContract> contract = consentContractRepository.findById(contractId);
+        if (contract.isEmpty()) {
+            return List.of();
+        }
+        if (dsId == null || !dsId.equals(contract.get().getDsId())) {
+            throw new AuditAccessDeniedException("Not authorized to access receipts for this consent");
+        }
+        return auditRepository.findByConsentContract(contractId);
+    }
+
+    /**
+     * Verifies integrity of a receipt the DS may access.
+     */
+    public ReceiptVerificationResult verifyReceiptIntegrityForDs(UUID receiptId, UUID dsId) {
+        ensureReceiptAccess(getReceipt(receiptId), dsId);
+        return verifyReceiptIntegrity(receiptId);
+    }
+
+    /**
+     * Verifies a Merkle proof of a receipt the DS may access.
+     */
+    public MerkleVerificationResult verifyMerkleProofForDs(
+            UUID receiptId, String expectedRoot, UUID dsId) {
+        ensureReceiptAccess(getReceipt(receiptId), dsId);
+        return verifyMerkleProof(receiptId, expectedRoot);
+    }
+
+    /**
+     * Gets receipts for a consent contract. Internal use only.
      */
     public List<AuditReceipt> getReceiptsByConsentContract(UUID contractId) {
         return auditRepository.findByConsentContract(contractId);
+    }
+
+    private void ensureReceiptAccess(AuditReceipt receipt, UUID dsId) {
+        if (dsId == null) {
+            throw new AuditAccessDeniedException("Not authorized to access this audit receipt");
+        }
+        if (dsId.equals(receipt.getActorId())) {
+            return;
+        }
+        String resourceType = receipt.getResourceType();
+        UUID resourceId = receipt.getResourceId();
+        if (resourceType != null) {
+            String type = resourceType.trim();
+            if (type.equalsIgnoreCase("device") || type.equalsIgnoreCase("devices")) {
+                Optional<Device> device = deviceRepository.findById(resourceId);
+                if (device.isPresent() && dsId.equals(device.get().getDsId())) {
+                    return;
+                }
+            }
+            if (type.equalsIgnoreCase("consent_contract")
+                    || type.equalsIgnoreCase("consent_contracts")
+                    || type.equalsIgnoreCase("consentcontract")) {
+                Optional<ConsentContract> contract = consentContractRepository.findById(resourceId);
+                if (contract.isPresent() && dsId.equals(contract.get().getDsId())) {
+                    return;
+                }
+            }
+        }
+        throw new AuditAccessDeniedException("Not authorized to access this audit receipt");
     }
 
     /**
@@ -272,5 +396,9 @@ public class AuditService {
     // Exceptions
     public static class ReceiptNotFoundException extends RuntimeException {
         public ReceiptNotFoundException(String message) { super(message); }
+    }
+
+    public static class AuditAccessDeniedException extends RuntimeException {
+        public AuditAccessDeniedException(String message) { super(message); }
     }
 }

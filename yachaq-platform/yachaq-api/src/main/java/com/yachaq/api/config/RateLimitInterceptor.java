@@ -4,7 +4,10 @@ import io.github.bucket4j.Bucket;
 import io.github.bucket4j.ConsumptionProbe;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import com.yachaq.api.security.JwtAuthenticationFilter.AuthenticatedPrincipal;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -48,25 +51,15 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     }
 
     private String resolveClientId(HttpServletRequest request) {
-        // Try to get client ID from JWT subject or API key
-        String authHeader = request.getHeader("Authorization");
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-            // Extract subject from JWT (simplified - in production use proper JWT parsing)
-            return authHeader.substring(7, Math.min(50, authHeader.length()));
+        // Authenticated requests are keyed by the verified JWT subject.
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null
+                && authentication.getPrincipal() instanceof AuthenticatedPrincipal principal) {
+            return principal.dsId().toString();
         }
-        
-        // Fall back to DS ID header
-        String dsId = request.getHeader("X-DS-ID");
-        if (dsId != null) {
-            return dsId;
-        }
-        
-        // Fall back to IP address
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null) {
-            return forwarded.split(",")[0].trim();
-        }
-        
+
+        // Public requests are keyed by the direct client address.
+        // Never trust client-supplied identity or forwarding headers here.
         return request.getRemoteAddr();
     }
 

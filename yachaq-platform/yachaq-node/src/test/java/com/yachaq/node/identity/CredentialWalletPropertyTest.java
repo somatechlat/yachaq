@@ -10,6 +10,7 @@ import net.jqwik.api.constraints.Size;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -286,7 +287,13 @@ class CredentialWalletPropertyTest {
 
     private LocalVault createVault() {
         // Use real LocalVault with credential_wallet in allowed modules
-        return new LocalVault();
+        try {
+            javax.crypto.KeyGenerator keyGen = javax.crypto.KeyGenerator.getInstance("AES");
+            keyGen.init(256);
+            return new LocalVault(keyGen.generateKey(), Set.of("credential_wallet"));
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to generate test vault key", e);
+        }
     }
 
     private VerifiableCredential createTestCredential(

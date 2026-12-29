@@ -9,11 +9,23 @@ import com.yachaq.core.domain.DeviceAttestation.TrustLevel;
 import com.yachaq.core.domain.DeviceAttestation.AttestationStatus;
 import com.yachaq.core.repository.DeviceAttestationRepository;
 import com.yachaq.core.repository.DeviceRepository;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.RemoteJWKSet;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.nimbusds.jwt.proc.ConfigurableJWTProcessor;
+import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -22,7 +34,10 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -43,14 +58,23 @@ public class DeviceAttestationService {
     private final DeviceRepository deviceRepository;
     private final AuditService auditService;
     private final SecureRandom secureRandom;
+    private final String playIntegrityJwksUri;
+    private final String playIntegrityIssuer;
+    private final String playIntegrityAudience;
 
     public DeviceAttestationService(
             DeviceAttestationRepository attestationRepository,
             DeviceRepository deviceRepository,
-            AuditService auditService) {
+            AuditService auditService,
+            @Value("${yachaq.attestation.play-integrity.jwks-uri:}") String playIntegrityJwksUri,
+            @Value("${yachaq.attestation.play-integrity.issuer:https://playintegrity.googleapis.com/}") String playIntegrityIssuer,
+            @Value("${yachaq.attestation.play-integrity.audience:}") String playIntegrityAudience) {
         this.attestationRepository = attestationRepository;
         this.deviceRepository = deviceRepository;
         this.auditService = auditService;
+        this.playIntegrityJwksUri = playIntegrityJwksUri;
+        this.playIntegrityIssuer = playIntegrityIssuer;
+        this.playIntegrityAudience = playIntegrityAudience;
         this.secureRandom = new SecureRandom();
     }
 
@@ -69,6 +93,7 @@ public class DeviceAttestationService {
      * Property 22: Attestation data collected and stored with device record.
      * 
      * @param deviceId Device to attest
+     * @param dsId Authenticated DS that must own the device
      * @param platform Device platform (ANDROID, IOS, DESKTOP)
      * @param attestationProof Raw attestation proof from platform API
      * @param nonce Challenge nonce used in attestation
@@ -77,12 +102,16 @@ public class DeviceAttestationService {
     @Transactional
     public DeviceAttestation collectAttestation(
             UUID deviceId,
+            UUID dsId,
             Platform platform,
             String attestationProof,
             String nonce) {
         
-        Device device = deviceRepository.findById(deviceId)
-                .orElseThrow(() -> new DeviceNotFoundException("Device not found: " + deviceId));
+        Device device = requireOwnedDevice(deviceId, dsId);
+
+        if (nonce == null || nonce.isBlank()) {
+            throw new IllegalArgumentException("Attestation nonce is required");
+        }
 
         // Replay protection: check nonce hasn't been used
         if (attestationRepository.existsByNonce(nonce)) {
@@ -117,18 +146,16 @@ public class DeviceAttestationService {
      * @return Verified attestation with trust level
      */
     @Transactional
-    public DeviceAttestation verifyAttestation(UUID attestationId) {
+    public DeviceAttestation verifyAttestation(UUID attestationId, UUID dsId) {
         DeviceAttestation attestation = attestationRepository.findById(attestationId)
                 .orElseThrow(() -> new AttestationNotFoundException(
                         "Attestation not found: " + attestationId));
 
+        Device device = requireOwnedDevice(attestation.getDeviceId(), dsId);
+
         if (attestation.getStatus() == AttestationStatus.VERIFIED) {
             return attestation;
         }
-
-        Device device = deviceRepository.findById(attestation.getDeviceId())
-                .orElseThrow(() -> new DeviceNotFoundException(
-                        "Device not found: " + attestation.getDeviceId()));
 
         try {
             VerificationResult result = performVerification(attestation);
@@ -175,11 +202,10 @@ public class DeviceAttestationService {
     }
 
     /**
-     * Gets current attestation status for a device.
+     * Gets current attestation status for a device owned by the DS.
      */
-    public AttestationStatusResult getAttestationStatus(UUID deviceId) {
-        Device device = deviceRepository.findById(deviceId)
-                .orElseThrow(() -> new DeviceNotFoundException("Device not found: " + deviceId));
+    public AttestationStatusResult getAttestationStatus(UUID deviceId, UUID dsId) {
+        Device device = requireOwnedDevice(deviceId, dsId);
 
         Optional<DeviceAttestation> latestAttestation = 
                 attestationRepository.findLatestValidAttestation(deviceId, Instant.now());
@@ -209,9 +235,8 @@ public class DeviceAttestationService {
      * Returns a new nonce for the attestation challenge.
      */
     @Transactional
-    public String refreshAttestation(UUID deviceId) {
-        Device device = deviceRepository.findById(deviceId)
-                .orElseThrow(() -> new DeviceNotFoundException("Device not found: " + deviceId));
+    public String refreshAttestation(UUID deviceId, UUID dsId) {
+        Device device = requireOwnedDevice(deviceId, dsId);
 
         // Reset device attestation status to pending
         device.failAttestation(); // Sets to FAILED, will be PENDING after new attestation
@@ -225,75 +250,118 @@ public class DeviceAttestationService {
     /**
      * Performs platform-specific attestation verification.
      */
+    /**
+     * Performs platform-specific attestation verification.
+     * Every path fails closed when the verifier is not configured.
+     */
     private VerificationResult performVerification(DeviceAttestation attestation) {
         return switch (attestation.getAttestationType()) {
             case SAFETYNET -> verifySafetyNet(attestation);
-            case DEVICECHECK -> verifyDeviceCheck(attestation);
-            case TPM -> verifyTPM(attestation);
-            case NONE -> new VerificationResult(true, TrustLevel.LOW, null);
+            case DEVICECHECK -> new VerificationResult(false, TrustLevel.UNVERIFIED,
+                    "Apple DeviceCheck verification is not configured");
+            case TPM -> new VerificationResult(false, TrustLevel.UNVERIFIED,
+                    "TPM verification is not configured");
+            case NONE -> new VerificationResult(false, TrustLevel.UNVERIFIED,
+                    "No attestation type supplied");
         };
     }
 
     /**
-     * Verifies Android SafetyNet/Play Integrity attestation.
-     * In production, this would call Google's verification API.
+     * Verifies a Play Integrity / SafetyNet attestation token.
+     * Checks the signature against the configured JWKS, then checks issuer,
+     * audience, expiration, nonce and device integrity verdicts.
      */
     private VerificationResult verifySafetyNet(DeviceAttestation attestation) {
-        String proof = attestation.getAttestationProof();
-        
-        // Verify proof structure (JWT format for SafetyNet)
-        if (!isValidJwtFormat(proof)) {
-            return new VerificationResult(false, TrustLevel.UNVERIFIED, 
-                    "Invalid SafetyNet proof format");
-        }
-
-        // Verify nonce is embedded in proof
-        if (!proofContainsNonce(proof, attestation.getNonce())) {
+        if (playIntegrityJwksUri == null || playIntegrityJwksUri.isBlank()
+                || playIntegrityAudience == null || playIntegrityAudience.isBlank()) {
             return new VerificationResult(false, TrustLevel.UNVERIFIED,
-                    "Nonce mismatch in SafetyNet proof");
+                    "Play Integrity verification is not configured");
         }
 
-        // In production: verify signature with Google's certificate
-        // For now, check basic integrity indicators
-        TrustLevel trustLevel = determineSafetyNetTrustLevel(proof);
-        
-        return new VerificationResult(true, trustLevel, null);
-    }
-
-    /**
-     * Verifies iOS DeviceCheck/App Attest attestation.
-     * In production, this would call Apple's verification API.
-     */
-    private VerificationResult verifyDeviceCheck(DeviceAttestation attestation) {
         String proof = attestation.getAttestationProof();
-
-        // Verify proof structure
-        if (proof == null || proof.length() < 100) {
-            return new VerificationResult(false, TrustLevel.UNVERIFIED,
-                    "Invalid DeviceCheck proof format");
-        }
-
-        // In production: verify with Apple's attestation service
-        // Check for hardware attestation indicators
-        TrustLevel trustLevel = proof.contains("hardware") ? 
-                TrustLevel.HIGH : TrustLevel.MEDIUM;
-
-        return new VerificationResult(true, trustLevel, null);
-    }
-
-    /**
-     * Verifies desktop TPM attestation.
-     */
-    private VerificationResult verifyTPM(DeviceAttestation attestation) {
-        String proof = attestation.getAttestationProof();
-
         if (proof == null || proof.isBlank()) {
             return new VerificationResult(false, TrustLevel.UNVERIFIED,
-                    "Missing TPM attestation proof");
+                    "Missing Play Integrity proof");
         }
 
-        // In production: verify TPM quote and certificate chain
-        return new VerificationResult(true, TrustLevel.MEDIUM, null);
+        try {
+            SignedJWT jwt = SignedJWT.parse(proof);
+            ConfigurableJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
+            JWKSource<SecurityContext> keySource = new RemoteJWKSet<>(new URL(playIntegrityJwksUri));
+            processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, keySource));
+
+            JWTClaimsSet expected = new JWTClaimsSet.Builder()
+                    .issuer(playIntegrityIssuer)
+                    .audience(playIntegrityAudience)
+                    .build();
+            processor.setJWTClaimsSetVerifier(
+                    new DefaultJWTClaimsVerifier<>(expected, Set.of("sub", "exp", "nonce")));
+
+            JWTClaimsSet claims = processor.process(jwt, null);
+
+            String nonce = claims.getStringClaim("nonce");
+            if (nonce == null || !MessageDigest.isEqual(
+                    nonce.getBytes(StandardCharsets.UTF_8),
+                    attestation.getNonce().getBytes(StandardCharsets.UTF_8))) {
+                return new VerificationResult(false, TrustLevel.UNVERIFIED,
+                        "Nonce mismatch in Play Integrity proof");
+            }
+
+            TrustLevel trustLevel = evaluatePlayIntegrityVerdict(claims);
+            if (trustLevel == null) {
+                return new VerificationResult(false, TrustLevel.UNVERIFIED,
+                        "Device integrity verdict not met");
+            }
+
+            return new VerificationResult(true, trustLevel, null);
+        } catch (Exception e) {
+            log.warn("Play Integrity verification failed: {}", e.getMessage());
+            return new VerificationResult(false, TrustLevel.UNVERIFIED,
+                    "Play Integrity verification failed");
+        }
+    }
+
+    /**
+     * Reads the device integrity verdict from verified claims.
+     * Returns null when integrity is not proven.
+     */
+    @SuppressWarnings("unchecked")
+    private TrustLevel evaluatePlayIntegrityVerdict(JWTClaimsSet claims) {
+        Object deviceIntegrity = claims.getClaim("deviceIntegrity");
+        if (deviceIntegrity instanceof Map<?, ?> map) {
+            Object verdicts = map.get("deviceRecognitionVerdict");
+            if (verdicts instanceof List<?> list) {
+                if (list.contains("MEETS_STRONG_INTEGRITY")) {
+                    return TrustLevel.HIGH;
+                }
+                if (list.contains("MEETS_DEVICE_INTEGRITY")) {
+                    return TrustLevel.MEDIUM;
+                }
+            }
+            return null;
+        }
+
+        // Legacy SafetyNet claims
+        Object ctsProfileMatch = claims.getClaim("ctsProfileMatch");
+        Object basicIntegrity = claims.getClaim("basicIntegrity");
+        if (Boolean.TRUE.equals(ctsProfileMatch) && Boolean.TRUE.equals(basicIntegrity)) {
+            Object evaluationType = claims.getClaim("evaluationType");
+            return "HARDWARE_BACKED".equals(evaluationType) ? TrustLevel.HIGH : TrustLevel.MEDIUM;
+        }
+        return null;
+    }
+
+    /**
+     * Loads a device and requires the authenticated DS to own it.
+     */
+    private Device requireOwnedDevice(UUID deviceId, UUID dsId) {
+        Device device = deviceRepository.findById(deviceId)
+                .orElseThrow(() -> new DeviceNotFoundException("Device not found: " + deviceId));
+        if (dsId == null || !dsId.equals(device.getDsId())) {
+            throw new UnauthorizedAttestationAccessException(
+                    "Not authorized to access this device");
+        }
+        return device;
     }
 
     private AttestationType determineAttestationType(Platform platform) {
@@ -302,31 +370,6 @@ public class DeviceAttestationService {
             case IOS -> AttestationType.DEVICECHECK;
             case DESKTOP -> AttestationType.TPM;
         };
-    }
-
-    private boolean isValidJwtFormat(String proof) {
-        if (proof == null) return false;
-        String[] parts = proof.split("\\.");
-        return parts.length == 3;
-    }
-
-    private boolean proofContainsNonce(String proof, String nonce) {
-        // In production: decode JWT and verify nonce in payload
-        return proof != null && nonce != null;
-    }
-
-    private TrustLevel determineSafetyNetTrustLevel(String proof) {
-        // In production: parse SafetyNet response and check:
-        // - ctsProfileMatch (device passes CTS)
-        // - basicIntegrity (device not rooted)
-        // - evaluationType (BASIC vs HARDWARE_BACKED)
-        
-        if (proof.contains("HARDWARE_BACKED")) {
-            return TrustLevel.HIGH;
-        } else if (proof.contains("BASIC")) {
-            return TrustLevel.MEDIUM;
-        }
-        return TrustLevel.LOW;
     }
 
     private String sha256(String input) {
@@ -365,5 +408,9 @@ public class DeviceAttestationService {
 
     public static class AttestationReplayException extends RuntimeException {
         public AttestationReplayException(String message) { super(message); }
+    }
+
+    public static class UnauthorizedAttestationAccessException extends RuntimeException {
+        public UnauthorizedAttestationAccessException(String message) { super(message); }
     }
 }

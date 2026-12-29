@@ -11,9 +11,14 @@
 spring:
   application:
     name: yachaq-api
+
+  # OAuth provider ID tokens are verified directly in OAuthProviderVerifier.
+  # The OAuth2 client login flow is not used, so its auto-configuration is disabled.
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.security.oauth2.client.servlet.OAuth2ClientAutoConfiguration
   
   datasource:
-    url: jdbc:postgresql://localhost:${DB_PORT:55432}/yachaq
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:55432}/yachaq
     username: ${DB_USERNAME:yachaq}
     password: ${DB_PASSWORD:yachaq}
     driver-class-name: org.postgresql.Driver
@@ -68,10 +73,37 @@ yachaq:
     access-token-validity: 900      # 15 minutes
     refresh-token-validity: 604800  # 7 days
   
+  encryption:
+    # Root key for data encryption. REQUIRED - no default value.
+    # Application will fail to start if ENCRYPTION_ROOT_KEY is not set.
+    root-key: ${ENCRYPTION_ROOT_KEY}
+
+  query:
+    # HMAC key that signs query plans. REQUIRED - no default value.
+    signing-key: ${QUERY_SIGNING_KEY}
+    signing-key-id: ${QUERY_SIGNING_KEY_ID:platform-key-v1}
+
+  attestation:
+    # Play Integrity / SafetyNet verification. No default: verification fails closed when unset.
+    play-integrity:
+      jwks-uri: ${PLAY_INTEGRITY_JWKS_URI:}
+      issuer: ${PLAY_INTEGRITY_ISSUER:https://playintegrity.googleapis.com/}
+      audience: ${PLAY_INTEGRITY_AUDIENCE:}
+
   screening:
     policy-version: "1.0.0"
     min-cohort-size: 50             # k-anonymity threshold
     manual-review-threshold: 0.5    # Risk score threshold for manual review
+
+  oauth:
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      issuer: https://accounts.google.com
+      jwks-uri: https://www.googleapis.com/oauth2/v3/certs
+    apple:
+      client-id: ${APPLE_CLIENT_ID:}
+      issuer: https://appleid.apple.com
+      jwks-uri: https://appleid.apple.com/auth/keys
 
 spring.security.oauth2.client:
   registration:

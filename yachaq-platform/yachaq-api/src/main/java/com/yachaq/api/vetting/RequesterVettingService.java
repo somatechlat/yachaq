@@ -162,7 +162,12 @@ public class RequesterVettingService {
         // Check data categories
         if (check.dataCategories() != null) {
             for (String category : check.dataCategories()) {
-                if (!config.allowedCategories().contains(category.toLowerCase())) {
+                if (category == null) continue;
+                // ODX labels look like "health:steps"; the tier limit applies to the family ("health").
+                String normalized = category.toLowerCase();
+                int separator = normalized.indexOf(':');
+                String family = separator > 0 ? normalized.substring(0, separator) : normalized;
+                if (!config.allowedCategories().contains(family)) {
                     violations.add("Data category '" + category + "' not allowed for tier " + tier.getTier());
                 }
             }

@@ -71,7 +71,23 @@ public class RequesterPortalService {
         Objects.requireNonNull(templateId, "Template ID cannot be null");
 
         RequestTemplate template = templateRepository.findById(templateId)
-                .orElseThrow(() -> new IllegalArgumentException("Template not found: " + templateId));
+                .orElseGet(() -> {
+                    if ("custom".equals(templateId)) {
+                        return new RequestTemplate(
+                                "custom",
+                                "Custom Request",
+                                "Custom requester-defined request",
+                                "custom",
+                                Set.of(),
+                                Set.of(),
+                                "AGGREGATE_ONLY",
+                                new TimeWindow(Instant.now().minus(30, ChronoUnit.DAYS), Instant.now()),
+                                BigDecimal.ZERO,
+                                24
+                        );
+                    }
+                    throw new IllegalArgumentException("Template not found: " + templateId);
+                });
 
         // Build request from template
         RequestDraft draft = buildDraftFromTemplate(template, customizations);

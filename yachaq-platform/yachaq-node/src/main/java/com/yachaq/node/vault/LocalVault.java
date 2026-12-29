@@ -36,10 +36,26 @@ public class LocalVault {
     private final SecureRandom secureRandom;
 
     /**
-     * Creates a new LocalVault with a generated master key.
+     * Creates a LocalVault from the configured master key.
+     * The key must be supplied through YACHAQ_VAULT_KEY (base64-encoded 32 bytes).
+     * There is no generated or default key.
      */
     public LocalVault() {
-        this(generateMasterKey(), Set.of("feature_extractor", "plan_vm", "normalizer", "credential_wallet"));
+        this(loadMasterKeyFromEnvironment(),
+                Set.of("feature_extractor", "plan_vm", "normalizer", "credential_wallet"));
+    }
+
+    private static SecretKey loadMasterKeyFromEnvironment() {
+        String encoded = System.getenv("YACHAQ_VAULT_KEY");
+        if (encoded == null || encoded.isBlank()) {
+            throw new IllegalArgumentException(
+                    "YACHAQ_VAULT_KEY is required (base64-encoded 32-byte AES key)");
+        }
+        byte[] keyBytes = Base64.getDecoder().decode(encoded.trim());
+        if (keyBytes.length != 32) {
+            throw new IllegalArgumentException("YACHAQ_VAULT_KEY must be 32 bytes");
+        }
+        return new SecretKeySpec(keyBytes, "AES");
     }
 
     /**
@@ -275,18 +291,8 @@ public class LocalVault {
         if (callerModule == null || callerModule.isBlank()) {
             throw new VaultAccessDeniedException("Caller module must be specified");
         }
-        if (!allowedModules.isEmpty() && !allowedModules.contains(callerModule)) {
+        if (!allowedModules.contains(callerModule)) {
             throw new VaultAccessDeniedException("Module not authorized: " + callerModule);
-        }
-    }
-
-    private static SecretKey generateMasterKey() {
-        try {
-            KeyGenerator keyGen = KeyGenerator.getInstance("AES");
-            keyGen.init(KEY_SIZE);
-            return keyGen.generateKey();
-        } catch (Exception e) {
-            throw new VaultException("Failed to generate master key", e);
         }
     }
 

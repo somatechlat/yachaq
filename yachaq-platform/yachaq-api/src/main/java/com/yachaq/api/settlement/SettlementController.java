@@ -2,8 +2,10 @@ package com.yachaq.api.settlement;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import com.yachaq.api.security.JwtAuthenticationFilter.AuthenticatedPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -33,11 +35,15 @@ public class SettlementController {
      */
     @PostMapping("/process")
     public ResponseEntity<SettlementResponse> processSettlement(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @Valid @RequestBody SettlementRequest request) {
-        
+        if (!principal.dsId().equals(request.dsId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+
         SettlementService.SettlementResult result = settlementService.processSettlement(
             request.consentContractId(),
-            request.dsId(),
+            principal.dsId(),
             request.escrowAccountId(),
             request.amount()
         );
@@ -57,8 +63,8 @@ public class SettlementController {
      */
     @GetMapping("/history")
     public ResponseEntity<List<SettlementRecord>> getSettlementHistory(
-            @RequestHeader("X-DS-ID") UUID dsId) {
-        List<SettlementRecord> history = settlementService.getSettlementHistory(dsId);
+            @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        List<SettlementRecord> history = settlementService.getSettlementHistory(principal.dsId());
         return ResponseEntity.ok(history);
     }
 
@@ -68,8 +74,10 @@ public class SettlementController {
      */
     @GetMapping("/consent/{contractId}")
     public ResponseEntity<SettlementRecord> getSettlementByConsent(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @PathVariable UUID contractId) {
-        SettlementRecord record = settlementService.getSettlementByConsent(contractId);
+        SettlementRecord record =
+            settlementService.getSettlementByConsent(contractId, principal.dsId());
         return ResponseEntity.ok(record);
     }
 
@@ -78,8 +86,9 @@ public class SettlementController {
      * GET /api/v1/settlement/balance
      */
     @GetMapping("/balance")
-    public ResponseEntity<DSBalance> getBalance(@RequestHeader("X-DS-ID") UUID dsId) {
-        DSBalance balance = settlementService.getOrCreateBalance(dsId);
+    public ResponseEntity<DSBalance> getBalance(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+        DSBalance balance = settlementService.getOrCreateBalance(principal.dsId());
         return ResponseEntity.ok(balance);
     }
 
@@ -121,6 +130,13 @@ public class SettlementController {
             SettlementService.InsufficientEscrowException e) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
             .body(new ErrorResponse("SETTLE_002", e.getMessage()));
+    }
+
+    @ExceptionHandler(SettlementService.UnauthorizedSettlementAccessException.class)
+    public ResponseEntity<ErrorResponse> handleAccessDenied(
+            SettlementService.UnauthorizedSettlementAccessException e) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+            .body(new ErrorResponse("SETTLE_003", e.getMessage()));
     }
 
     public record ErrorResponse(String code, String message) {}

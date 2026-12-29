@@ -40,6 +40,16 @@ yachaq:
     secret: integration-test-secret-key-minimum-32-characters-long
     access-token-validity: 900
     refresh-token-validity: 604800
+  encryption:
+    root-key: integration-encryption-root-key-minimum-32-characters
+  query:
+    signing-key: integration-query-signing-key-minimum-32-characters
+    signing-key-id: integration-platform-key-v1
+  attestation:
+    play-integrity:
+      jwks-uri: ""
+      issuer: https://playintegrity.googleapis.com/
+      audience: ""
   screening:
     policy-version: "1.0.0"
     min-cohort-size: 50

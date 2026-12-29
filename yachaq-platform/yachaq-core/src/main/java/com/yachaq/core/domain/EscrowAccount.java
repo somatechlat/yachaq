@@ -111,12 +111,19 @@ public class EscrowAccount {
     }
 
     public void refund(BigDecimal amount) {
-        if (amount.compareTo(getAvailableAmount()) > 0) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+        // Locked funds are held in escrow, so a refund can draw from locked and free funds.
+        BigDecimal refundable = lockedAmount.add(getAvailableAmount());
+        if (amount.compareTo(refundable) > 0) {
             throw new IllegalStateException("Insufficient funds to refund");
         }
+        BigDecimal fromLocked = amount.min(lockedAmount);
+        this.lockedAmount = this.lockedAmount.subtract(fromLocked);
         this.fundedAmount = this.fundedAmount.subtract(amount);
         this.refundedAmount = this.refundedAmount.add(amount);
-        if (this.fundedAmount.compareTo(BigDecimal.ZERO) == 0) {
+        if (lockedAmount.add(getAvailableAmount()).compareTo(BigDecimal.ZERO) == 0) {
             this.status = EscrowStatus.REFUNDED;
         }
     }

@@ -61,8 +61,11 @@ public class YachaqClient implements AutoCloseable {
      * Authenticates using API key and returns an access token.
      */
     public SDKResponse<AuthResponse> authenticate() throws IOException, InterruptedException {
-        Map<String, String> body = Map.of("apiKey", apiKey);
-        return post("/v1/auth/token", body, new TypeReference<SDKResponse<AuthResponse>>() {});
+        // The API has no API-key login endpoint. Use the OAuth ID token exchange
+        // (POST /api/v1/auth/oauth/callback) and pass the returned access token
+        // with setAccessToken or Builder.accessToken.
+        throw new UnsupportedOperationException(
+                "API-key authentication is not supported; use OAuth token exchange and setAccessToken");
     }
 
     // ==================== Request Management ====================
@@ -73,7 +76,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<RequestCreationResult> createRequest(RequestConfig config) 
             throws IOException, InterruptedException {
-        return post("/v1/requests", config, new TypeReference<SDKResponse<RequestCreationResult>>() {});
+        return post("/api/v1/requests", config, new TypeReference<SDKResponse<RequestCreationResult>>() {});
     }
 
     /**
@@ -81,7 +84,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<List<RequestCreationResult>> createRequestsBatch(List<RequestConfig> configs) 
             throws IOException, InterruptedException {
-        return post("/v1/requests/batch", configs, 
+        return post("/api/v1/requests/batch", configs, 
                 new TypeReference<SDKResponse<List<RequestCreationResult>>>() {});
     }
 
@@ -90,7 +93,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<List<RequestTemplate>> getTemplates(String category) 
             throws IOException, InterruptedException {
-        String path = category != null ? "/v1/templates?category=" + category : "/v1/templates";
+        String path = category != null ? "/api/v1/templates?category=" + category : "/api/v1/templates";
         return get(path, new TypeReference<SDKResponse<List<RequestTemplate>>>() {});
     }
 
@@ -99,7 +102,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<CriteriaValidationResult> validateCriteria(OdxCriteria criteria) 
             throws IOException, InterruptedException {
-        return post("/v1/criteria/validate", criteria, 
+        return post("/api/v1/criteria/validate", criteria, 
                 new TypeReference<SDKResponse<CriteriaValidationResult>>() {});
     }
 
@@ -108,7 +111,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<RequestStatus> getRequestStatus(String requestId) 
             throws IOException, InterruptedException {
-        return get("/v1/requests/" + requestId + "/status", 
+        return get("/api/v1/requests/" + requestId + "/status", 
                 new TypeReference<SDKResponse<RequestStatus>>() {});
     }
 
@@ -121,7 +124,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<SignatureVerificationResult> verifySignature(CapsuleData capsule) 
             throws IOException, InterruptedException {
-        return post("/v1/capsules/verify/signature", capsule, 
+        return post("/api/v1/capsules/verify/signature", capsule, 
                 new TypeReference<SDKResponse<SignatureVerificationResult>>() {});
     }
 
@@ -131,7 +134,7 @@ public class YachaqClient implements AutoCloseable {
     public SDKResponse<SchemaValidationResult> validateSchema(CapsuleData capsule, CapsuleSchema schema) 
             throws IOException, InterruptedException {
         Map<String, Object> body = Map.of("capsule", capsule, "schema", schema);
-        return post("/v1/capsules/verify/schema", body, 
+        return post("/api/v1/capsules/verify/schema", body, 
                 new TypeReference<SDKResponse<SchemaValidationResult>>() {});
     }
 
@@ -141,7 +144,7 @@ public class YachaqClient implements AutoCloseable {
     public SDKResponse<HashReceiptVerificationResult> verifyHashReceipt(CapsuleData capsule, HashReceipt receipt) 
             throws IOException, InterruptedException {
         Map<String, Object> body = Map.of("capsule", capsule, "receipt", receipt);
-        return post("/v1/capsules/verify/receipt", body, 
+        return post("/api/v1/capsules/verify/receipt", body, 
                 new TypeReference<SDKResponse<HashReceiptVerificationResult>>() {});
     }
 
@@ -152,7 +155,7 @@ public class YachaqClient implements AutoCloseable {
             CapsuleData capsule, CapsuleSchema schema, HashReceipt receipt) 
             throws IOException, InterruptedException {
         Map<String, Object> body = Map.of("capsule", capsule, "schema", schema, "receipt", receipt);
-        return post("/v1/capsules/verify/complete", body, 
+        return post("/api/v1/capsules/verify/complete", body, 
                 new TypeReference<SDKResponse<CompleteVerificationResult>>() {});
     }
 
@@ -163,7 +166,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<DisputeFilingResult> fileDispute(DisputeRequest request) 
             throws IOException, InterruptedException {
-        return post("/v1/disputes", request, new TypeReference<SDKResponse<DisputeFilingResult>>() {});
+        return post("/api/v1/disputes", request, new TypeReference<SDKResponse<DisputeFilingResult>>() {});
     }
 
     /**
@@ -171,7 +174,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<Dispute> getDispute(String disputeId) 
             throws IOException, InterruptedException {
-        return get("/v1/disputes/" + disputeId, new TypeReference<SDKResponse<Dispute>>() {});
+        return get("/api/v1/disputes/" + disputeId, new TypeReference<SDKResponse<Dispute>>() {});
     }
 
     /**
@@ -179,7 +182,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<EvidenceAddResult> addEvidence(String disputeId, EvidenceSubmission evidence) 
             throws IOException, InterruptedException {
-        return post("/v1/disputes/" + disputeId + "/evidence", evidence, 
+        return post("/api/v1/disputes/" + disputeId + "/evidence", evidence, 
                 new TypeReference<SDKResponse<EvidenceAddResult>>() {});
     }
 
@@ -190,7 +193,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<TierCapabilities> getTierCapabilities() 
             throws IOException, InterruptedException {
-        return get("/v1/requester/tier", new TypeReference<SDKResponse<TierCapabilities>>() {});
+        return get("/api/v1/requester/tier", new TypeReference<SDKResponse<TierCapabilities>>() {});
     }
 
     /**
@@ -198,7 +201,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<RestrictionCheckResult> checkRestrictions(RequestTypeCheck check) 
             throws IOException, InterruptedException {
-        return post("/v1/requester/restrictions/check", check, 
+        return post("/api/v1/requester/restrictions/check", check, 
                 new TypeReference<SDKResponse<RestrictionCheckResult>>() {});
     }
 
@@ -207,7 +210,7 @@ public class YachaqClient implements AutoCloseable {
      */
     public SDKResponse<RequesterAnalytics> getAnalytics() 
             throws IOException, InterruptedException {
-        return get("/v1/requester/analytics", new TypeReference<SDKResponse<RequesterAnalytics>>() {});
+        return get("/api/v1/requester/analytics", new TypeReference<SDKResponse<RequesterAnalytics>>() {});
     }
 
     // ==================== HTTP Methods ====================

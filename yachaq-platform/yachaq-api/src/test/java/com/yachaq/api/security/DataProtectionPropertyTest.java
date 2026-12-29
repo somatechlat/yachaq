@@ -25,7 +25,8 @@ import java.util.UUID;
  */
 class DataProtectionPropertyTest {
 
-    private final EncryptionService encryptionService = new EncryptionService();
+    private final EncryptionService encryptionService =
+            new EncryptionService("test-encryption-root-key-minimum-32-characters-long");
     private final DataIntegrityService integrityService = new DataIntegrityService();
 
     // ========================================================================

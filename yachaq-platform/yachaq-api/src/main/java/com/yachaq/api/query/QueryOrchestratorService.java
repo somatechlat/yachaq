@@ -31,9 +31,8 @@ public class QueryOrchestratorService {
 
     private final QueryPlanRepository queryPlanRepository;
     private final TimeCapsuleRepository timeCapsuleRepository;
-
-    @Value("${yachaq.query.signing-key:default-signing-key-change-in-production}")
-    private String signingKey;
+    private final String signingKey;
+    private final String signingKeyId;
 
     @Value("${yachaq.query.default-timeout-seconds:300}")
     private int defaultTimeoutSeconds;
@@ -43,9 +42,17 @@ public class QueryOrchestratorService {
 
     public QueryOrchestratorService(
             QueryPlanRepository queryPlanRepository,
-            TimeCapsuleRepository timeCapsuleRepository) {
+            TimeCapsuleRepository timeCapsuleRepository,
+            @Value("${yachaq.query.signing-key}") String signingKey,
+            @Value("${yachaq.query.signing-key-id:platform-key-v1}") String signingKeyId) {
+        if (signingKey == null || signingKey.length() < 32) {
+            throw new IllegalStateException(
+                    "yachaq.query.signing-key must be set and at least 32 characters");
+        }
         this.queryPlanRepository = queryPlanRepository;
         this.timeCapsuleRepository = timeCapsuleRepository;
+        this.signingKey = signingKey;
+        this.signingKeyId = signingKeyId;
     }
 
     /**
@@ -69,7 +76,7 @@ public class QueryOrchestratorService {
         plan.setOutputRestrictions("[]"); // Default empty
         plan.setCompensation(compensation);
         plan.setTtl(Instant.now().plus(ttl));
-        plan.setSigningKeyId("platform-key-v1");
+        plan.setSigningKeyId(signingKeyId);
 
         // Sign the plan
         String signature = signPlan(plan);
@@ -242,8 +249,11 @@ public class QueryOrchestratorService {
             String payload = plan.getRequestId() + "|" +
                 plan.getConsentContractId() + "|" +
                 plan.getScopeHash() + "|" +
+                plan.getAllowedTransforms() + "|" +
+                plan.getOutputRestrictions() + "|" +
                 plan.getCompensation() + "|" +
-                plan.getTtl();
+                plan.getTtl() + "|" +
+                plan.getSigningKeyId();
 
             Mac mac = Mac.getInstance("HmacSHA256");
             SecretKeySpec keySpec = new SecretKeySpec(

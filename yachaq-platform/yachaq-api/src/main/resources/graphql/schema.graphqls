@@ -1,10 +1,8 @@
-"""
-The official GraphQL schema for the YACHAQ Platform.
-It provides a comprehensive interface for data requesters, data subjects (users),
-and administrators to interact with the platform's core functionalities, including
-consent management, data querying, auditing, and financial operations.
-Requirements: 28.1, 28.7
-"""
+# The official GraphQL schema for the YACHAQ Platform.
+# It provides a comprehensive interface for data requesters, data subjects (users),
+# and administrators to interact with the platform's core functionalities, including
+# consent management, data querying, auditing, and financial operations.
+# Requirements: 28.1, 28.7
 
 """Defines all read-only operations available in the YACHAQ Platform."""
 type Query {

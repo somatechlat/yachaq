@@ -158,6 +158,13 @@ public class MatchingController {
     ) {}
 
     // Exception handlers
+    @ExceptionHandler(MatchingService.RequestNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleRequestNotFound(
+            MatchingService.RequestNotFoundException e) {
+        return ResponseEntity.status(404)
+            .body(new ErrorResponse("MATCH_004", e.getMessage()));
+    }
+
     @ExceptionHandler(MatchingService.CohortTooSmallException.class)
     public ResponseEntity<ErrorResponse> handleCohortTooSmall(
             MatchingService.CohortTooSmallException e) {

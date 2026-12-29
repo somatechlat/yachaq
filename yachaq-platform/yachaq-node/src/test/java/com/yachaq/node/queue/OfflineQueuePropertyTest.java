@@ -4,6 +4,8 @@ import com.yachaq.node.queue.OfflineQueueService.*;
 import net.jqwik.api.*;
 import net.jqwik.api.constraints.*;
 
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.file.*;
 import java.util.*;
 
@@ -17,6 +19,9 @@ import static org.assertj.core.api.Assertions.*;
  */
 class OfflineQueuePropertyTest {
 
+    private static final SecretKey TEST_KEY = new SecretKeySpec(
+            "offline-queue-test-key-32-bytes!".getBytes(java.nio.charset.StandardCharsets.UTF_8), "AES");
+
     // ========================================================================
     // Property 1: Enqueue Always Succeeds for Valid Operations
     // For any valid operation, enqueue must succeed and return entry ID
@@ -29,7 +34,7 @@ class OfflineQueuePropertyTest {
             @ForAll("priorities") Priority priority) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             QueueOperation operation = new QueueOperation(type, Map.of("test", "data"), priority);
@@ -60,7 +65,7 @@ class OfflineQueuePropertyTest {
             @ForAll("operationTypes") OperationType type) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             QueueOperation operation = new QueueOperation(type, Map.of("key", "value"), Priority.NORMAL);
@@ -96,7 +101,7 @@ class OfflineQueuePropertyTest {
             @ForAll @IntRange(min = 1, max = 10) int count) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             for (int i = 0; i < count; i++) {
@@ -136,8 +141,9 @@ class OfflineQueuePropertyTest {
             @ForAll @IntRange(min = 1, max = 5) int count) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
-        
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY,
+                Map.of(OperationType.PLAN_EXECUTE, entry -> true));
+
         try {
             // Enqueue while offline
             for (int i = 0; i < count; i++) {
@@ -181,7 +187,7 @@ class OfflineQueuePropertyTest {
             @ForAll @IntRange(min = 1, max = 5) int count) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             // Enqueue while offline (default state)
@@ -225,7 +231,7 @@ class OfflineQueuePropertyTest {
         Assume.that(completedChunks <= totalChunks);
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             String capsuleId = UUID.randomUUID().toString();
@@ -271,7 +277,7 @@ class OfflineQueuePropertyTest {
             @ForAll @IntRange(min = 10, max = 100) int totalChunks) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             TransferOperation transfer = new TransferOperation(
@@ -319,7 +325,7 @@ class OfflineQueuePropertyTest {
             @ForAll("operationTypes") OperationType type) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             java.time.Instant before = java.time.Instant.now();
@@ -354,7 +360,7 @@ class OfflineQueuePropertyTest {
             @ForAll @Size(min = 1, max = 10) List<Boolean> transitions) throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             for (boolean online : transitions) {
@@ -381,7 +387,7 @@ class OfflineQueuePropertyTest {
     void nonExistentEntryReturnsEmpty() throws Exception {
         
         Path dir = Files.createTempDirectory("queue-test");
-        OfflineQueueService service = new OfflineQueueService(dir);
+        OfflineQueueService service = new OfflineQueueService(dir, TEST_KEY);
         
         try {
             String randomId = UUID.randomUUID().toString();

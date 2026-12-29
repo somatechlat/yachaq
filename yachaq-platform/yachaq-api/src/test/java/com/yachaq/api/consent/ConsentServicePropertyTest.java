@@ -123,8 +123,10 @@ class ConsentServicePropertyTest {
             UUID contractId = createResult.contractId();
             
             // Verify access is permitted before revocation
-            assertTrue(consentService.evaluateAccess(contractId, "test-fields-hash"),
+            assertTrue(consentService.evaluateAccess(contractId, request.scopeHash()),
                     "Access should be permitted before revocation");
+            assertFalse(consentService.evaluateAccess(contractId, "outside-scope-fields"),
+                    "Access outside the consented scope must be denied");
             
             // Revoke consent
             ConsentService.RevocationResult revokeResult = consentService.revokeConsent(contractId, request.dsId());
@@ -136,7 +138,7 @@ class ConsentServicePropertyTest {
                     "Processing time must be under 60 seconds");
             
             // Verify access is blocked after revocation
-            assertFalse(consentService.evaluateAccess(contractId, "test-fields-hash"),
+            assertFalse(consentService.evaluateAccess(contractId, request.scopeHash()),
                     "Access must be blocked after revocation");
             
             // Verify contract status is REVOKED

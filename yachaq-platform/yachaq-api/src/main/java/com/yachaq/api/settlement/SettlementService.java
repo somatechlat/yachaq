@@ -173,6 +173,21 @@ public class SettlementService {
     @Transactional
     public SettlementResult processSettlement(UUID consentContractId, UUID dsId, 
                                               UUID escrowAccountId, BigDecimal amount) {
+        // Verify the consent contract belongs to the authenticated DS.
+        ConsentContract contract = consentContractRepository.findById(consentContractId)
+            .orElseThrow(() -> new SettlementNotFoundException(
+                "Consent contract not found: " + consentContractId));
+        if (!contract.getDsId().equals(dsId)) {
+            throw new UnauthorizedSettlementAccessException(
+                "Not authorized to settle this consent contract");
+        }
+
+        // Verify the escrow account belongs to the consent request.
+        var escrow = escrowService.getEscrow(escrowAccountId);
+        if (!escrow.requestId().equals(contract.getRequestId())) {
+            throw new SettlementException("Escrow account does not match consent contract");
+        }
+
         // Release funds from escrow
         escrowService.releaseEscrow(escrowAccountId, amount, dsId);
 
@@ -214,10 +229,16 @@ public class SettlementService {
     }
 
     /**
-     * Get settlement by consent contract.
+     * Get settlement by consent contract, only when the DS owns the contract.
      */
-    public SettlementController.SettlementRecord getSettlementByConsent(UUID contractId) {
-        // In production, this would query a settlements table
+    public SettlementController.SettlementRecord getSettlementByConsent(UUID contractId, UUID dsId) {
+        ConsentContract contract = consentContractRepository.findById(contractId)
+            .orElseThrow(() -> new SettlementNotFoundException(
+                "Settlement not found for contract: " + contractId));
+        if (dsId == null || !contract.getDsId().equals(dsId)) {
+            throw new UnauthorizedSettlementAccessException(
+                "Not authorized to access this settlement");
+        }
         throw new SettlementNotFoundException("Settlement not found for contract: " + contractId);
     }
 
@@ -252,5 +273,9 @@ public class SettlementService {
 
     public static class InsufficientEscrowException extends RuntimeException {
         public InsufficientEscrowException(String message) { super(message); }
+    }
+
+    public static class UnauthorizedSettlementAccessException extends RuntimeException {
+        public UnauthorizedSettlementAccessException(String message) { super(message); }
     }
 }

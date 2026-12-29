@@ -11,9 +11,13 @@ import com.yachaq.api.verification.CapsuleVerificationService;
 import com.yachaq.api.verification.CapsuleVerificationService.*;
 import com.yachaq.api.vetting.RequesterVettingService;
 import com.yachaq.api.vetting.RequesterVettingService.*;
+import com.yachaq.core.domain.Account;
+import com.yachaq.core.domain.DSProfile;
 import com.yachaq.core.domain.RequesterTier;
 import com.yachaq.core.domain.RequesterTier.Tier;
 import com.yachaq.core.domain.RequesterTier.VerificationLevel;
+import com.yachaq.core.repository.AccountRepository;
+import com.yachaq.core.repository.DSProfileRepository;
 import com.yachaq.core.repository.RequesterTierRepository;
 import net.jqwik.api.*;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,13 +63,35 @@ class RequesterSDKIntegrationTest {
     private RequesterTierRepository tierRepository;
 
     @Autowired
+    private AccountRepository accountRepository;
+
+    @Autowired
+    private DSProfileRepository dsProfileRepository;
+
+    @Autowired
     private CapsuleVerificationService verificationService;
 
     private UUID testRequesterId;
 
     @BeforeEach
     void setUp() {
-        testRequesterId = UUID.randomUUID();
+        // requester_tiers has a foreign key to accounts, so create a real requester account.
+        Account account = Account.createRequesterCommercial(
+                "sdk-requester-" + UUID.randomUUID() + "@test.yachaq",
+                "SDK Test Requester",
+                "Test Org");
+        account.activate();
+        accountRepository.saveAndFlush(account);
+        testRequesterId = account.getId();
+
+        // Screening requires a cohort of at least 50 Data Sovereigns.
+        long existingProfiles = dsProfileRepository.count();
+        for (long i = existingProfiles; i < 60; i++) {
+            dsProfileRepository.save(new DSProfile(
+                    "sdk-cohort-" + UUID.randomUUID(),
+                    DSProfile.DSAccountType.DS_IND));
+        }
+        dsProfileRepository.flush();
     }
 
     /**

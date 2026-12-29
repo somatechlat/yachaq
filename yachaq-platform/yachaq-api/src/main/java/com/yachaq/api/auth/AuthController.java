@@ -22,20 +22,27 @@ import java.util.UUID;
 public class AuthController {
 
     private final AuthenticationService authenticationService;
+    private final OAuthProviderVerifier oauthProviderVerifier;
 
-    public AuthController(AuthenticationService authenticationService) {
+    public AuthController(AuthenticationService authenticationService,
+                          OAuthProviderVerifier oauthProviderVerifier) {
         this.authenticationService = authenticationService;
+        this.oauthProviderVerifier = oauthProviderVerifier;
     }
 
     /**
-     * OAuth2 callback - exchanges provider token for YACHAQ tokens.
+     * OAuth2 callback - verifies the provider ID token server-side,
+     * then exchanges the verified identity for YACHAQ tokens.
      */
     @PostMapping("/oauth/callback")
     public ResponseEntity<AuthResponse> oauthCallback(@Valid @RequestBody OAuthCallbackRequest request) {
+        OAuthProviderVerifier.VerifiedIdentity identity =
+                oauthProviderVerifier.verify(request.provider(), request.idToken());
+
         AuthenticationService.AuthResult result = authenticationService.authenticateOAuth(
-                request.provider(),
-                request.providerUserId(),
-                request.email(),
+                identity.provider(),
+                identity.providerUserId(),
+                identity.email(),
                 request.publicKey(),
                 request.deviceType()
         );
@@ -100,10 +107,15 @@ public class AuthController {
                 .body(new ErrorResponse("AUTH_002", "Token expired"));
     }
 
+    @ExceptionHandler(OAuthProviderVerifier.InvalidOAuthTokenException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidOAuthToken(OAuthProviderVerifier.InvalidOAuthTokenException e) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(new ErrorResponse("AUTH_004", "Invalid OAuth token"));
+    }
+
     public record OAuthCallbackRequest(
             @NotBlank String provider,
-            @NotBlank String providerUserId,
-            String email,
+            @NotBlank String idToken,
             @NotBlank String publicKey,
             @NotNull Device.DeviceType deviceType
     ) {}

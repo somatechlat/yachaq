@@ -2,6 +2,7 @@ package com.yachaq.api.matching;
 
 import com.yachaq.core.domain.Request;
 import com.yachaq.core.repository.DSProfileRepository;
+import com.yachaq.core.repository.RequestRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -25,15 +26,18 @@ public class MatchingService {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final DSProfileRepository dsProfileRepository;
+    private final RequestRepository requestRepository;
 
     @Value("${yachaq.matching.min-cohort-size:50}")
     private int minCohortSize;
 
     public MatchingService(
             NamedParameterJdbcTemplate jdbcTemplate,
-            DSProfileRepository dsProfileRepository) {
+            DSProfileRepository dsProfileRepository,
+            RequestRepository requestRepository) {
         this.jdbcTemplate = jdbcTemplate;
         this.dsProfileRepository = dsProfileRepository;
+        this.requestRepository = requestRepository;
     }
 
     /**
@@ -44,6 +48,10 @@ public class MatchingService {
      * @return List of eligible DS pseudonyms (not real identities)
      */
     public MatchResult findEligibleProfiles(Request request) {
+        return findEligibleProfiles(request, minCohortSize);
+    }
+
+    private MatchResult findEligibleProfiles(Request request, int requiredCohortSize) {
         Map<String, Object> criteria = request.getEligibilityCriteria();
         
         // Build query using only allowed ODX-safe criteria
@@ -68,7 +76,7 @@ public class MatchingService {
         );
 
         int cohortSize = profiles.size();
-        boolean meetsKAnonymity = cohortSize >= minCohortSize;
+        boolean meetsKAnonymity = cohortSize >= requiredCohortSize;
 
         return new MatchResult(
             meetsKAnonymity ? profiles : Collections.emptyList(),
@@ -228,21 +236,17 @@ public class MatchingService {
     // Additional methods for MatchingController
 
     /**
-     * Find eligible DS for a request based on ODX labels.
+     * Find eligible DS for a stored request using only ODX-safe criteria.
+     * Fails when the request does not exist. The cohort threshold is the larger
+     * of the platform minimum and the requested minimum.
      */
-    public MatchResult findEligibleDS(UUID requestId, Set<String> requiredLabels, 
-                                      Set<String> excludedLabels, int minCohortSize) {
-        // Simplified implementation - in production would query ODX index
-        Set<UUID> eligibleIds = new HashSet<>();
-        int cohortSize = 100; // Simulated
-        boolean meetsKAnonymity = cohortSize >= minCohortSize;
-        
-        return new MatchResult(
-            List.of(),
-            cohortSize,
-            meetsKAnonymity,
-            BigDecimal.ZERO
-        );
+    public MatchResult findEligibleDS(UUID requestId, Set<String> requiredLabels,
+                                      Set<String> excludedLabels, int requestedMinCohortSize) {
+        Request request = requestRepository.findById(requestId)
+            .orElseThrow(() -> new RequestNotFoundException("Request not found: " + requestId));
+
+        int threshold = Math.max(minCohortSize, requestedMinCohortSize);
+        return findEligibleProfiles(request, threshold);
     }
 
     /**
@@ -276,10 +280,18 @@ public class MatchingService {
     }
 
     /**
-     * Get matching statistics for a request.
+     * Get matching statistics from the real cohort for a stored request.
      */
     public MatchingStats getMatchingStats(UUID requestId) {
-        return new MatchingStats(100, 50, 50, true);
+        Request request = requestRepository.findById(requestId)
+            .orElseThrow(() -> new RequestNotFoundException("Request not found: " + requestId));
+        MatchResult result = findEligibleProfiles(request);
+        return new MatchingStats(
+            result.cohortSize(),
+            result.eligibleProfiles().size(),
+            result.cohortSize(),
+            result.meetsKAnonymity()
+        );
     }
 
     // Additional DTOs
@@ -297,7 +309,7 @@ public class MatchingService {
         boolean kAnonymityMet
     ) {}
 
-    public Set<UUID> eligibleDsIds() {
-        return Set.of();
+    public static class RequestNotFoundException extends RuntimeException {
+        public RequestNotFoundException(String message) { super(message); }
     }
 }

@@ -1,8 +1,10 @@
 package com.yachaq.api.consent;
 
 import com.yachaq.core.domain.ConsentContract;
+import com.yachaq.api.security.JwtAuthenticationFilter.AuthenticatedPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -31,10 +33,11 @@ public class ConsentController {
      */
     @PostMapping("/grant")
     public ResponseEntity<ConsentService.ConsentResult> grantConsent(
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @RequestBody GrantConsentRequest request) {
-        
+
         ConsentService.ConsentRequest consentRequest = new ConsentService.ConsentRequest(
-                request.dsId(),
+                principal.dsId(),
                 request.requesterId(),
                 request.requestId(),
                 request.scopeHash(),
@@ -55,9 +58,9 @@ public class ConsentController {
     @DeleteMapping("/{id}")
     public ResponseEntity<ConsentService.RevocationResult> revokeConsent(
             @PathVariable UUID id,
-            @RequestHeader("X-DS-ID") UUID dsId) {
-        
-        ConsentService.RevocationResult result = consentService.revokeConsent(id, dsId);
+            @AuthenticationPrincipal AuthenticatedPrincipal principal) {
+
+        ConsentService.RevocationResult result = consentService.revokeConsent(id, principal.dsId());
         return ResponseEntity.ok(result);
     }
 
@@ -68,12 +71,12 @@ public class ConsentController {
      */
     @GetMapping("/contracts")
     public ResponseEntity<List<ConsentContract>> getContracts(
-            @RequestHeader("X-DS-ID") UUID dsId,
+            @AuthenticationPrincipal AuthenticatedPrincipal principal,
             @RequestParam(required = false, defaultValue = "false") boolean activeOnly) {
-        
-        List<ConsentContract> contracts = activeOnly 
-                ? consentService.getActiveContracts(dsId)
-                : consentService.getAllContracts(dsId);
+
+        List<ConsentContract> contracts = activeOnly
+                ? consentService.getActiveContracts(principal.dsId())
+                : consentService.getAllContracts(principal.dsId());
         return ResponseEntity.ok(contracts);
     }
 
@@ -82,8 +85,14 @@ public class ConsentController {
      * GET /api/v1/consent/contracts/{id}
      */
     @GetMapping("/contracts/{id}")
-    public ResponseEntity<ConsentContract> getContract(@PathVariable UUID id) {
+    public ResponseEntity<ConsentContract> getContract(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal AuthenticatedPrincipal principal) {
         ConsentContract contract = consentService.getContract(id);
+        if (!contract.getDsId().equals(principal.dsId())) {
+            throw new ConsentService.UnauthorizedConsentAccessException(
+                    "Not authorized to view this consent");
+        }
         return ResponseEntity.ok(contract);
     }
 
