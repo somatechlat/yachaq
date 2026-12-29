@@ -1,345 +1,234 @@
-<p align="center">
-  <img src="https://img.shields.io/badge/YACHAQ-Data%20Sovereignty-6366f1?style=for-the-badge&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEyIDJhMTAgMTAgMCAxIDAgMTAgMTBIMTJWMnoiLz48cGF0aCBkPSJNMjEuMTggOC44MmMtLjI4LS40NC0uNTktLjg1LS45My0xLjI0Ii8+PC9zdmc+" alt="YACHAQ Badge"/>
-</p>
+# YACHAQ Platform
 
-<h1 align="center">🌟 YACHAQ Platform</h1>
+Consent-first personal data sovereignty infrastructure.
 
-<p align="center">
-  <strong>Consent-First Personal Data Sovereignty Infrastructure</strong>
-</p>
+YACHAQ lets people control who can access their data, for what purpose, and for how long. Users grant time-limited consent, earn compensation, and keep a verifiable audit trail. Data stays on user devices where possible.
 
-<p align="center">
-  <em>"Ya·chaq" — From Quechua: "one who knows, one who learns, one who understands"</em>
-</p>
+> "Yachaq" comes from Quechua: "one who knows, one who learns, one who understands."
 
-<p align="center">
-  <a href="#-overview">Overview</a> •
-  <a href="#-key-features">Features</a> •
-  <a href="#-architecture">Architecture</a> •
-  <a href="#-getting-started">Getting Started</a> •
-  <a href="#-documentation">Docs</a> •
-  <a href="#-license">License</a>
-</p>
+## Project Status
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Java-21%20LTS-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21"/>
-  <img src="https://img.shields.io/badge/Spring%20Boot-3.4.x-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot"/>
-  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL"/>
-  <img src="https://img.shields.io/badge/Redis-7.x-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis"/>
-  <img src="https://img.shields.io/badge/Kafka-3.x-231F20?style=flat-square&logo=apachekafka&logoColor=white" alt="Kafka"/>
-</p>
+The backend and local stack run now. The human-facing app and control panel are planned, not built yet.
 
----
+| Area | Status |
+|------|--------|
+| Spring API (consent, escrow, settlement, audit, attestation, disputes) | Runs locally. Security ownership checks are in place for audit, settlement, attestation, and dispute escrow actions. |
+| Django control plane + MCP server | Runs locally at `/mcp` with 4 read tools and 10 passing tests. |
+| Local infrastructure (PostgreSQL, Redis, Kafka, Neo4j) | Runs with one command and health checks. |
+| React app and control panel | Planned. Stack and screen map are in `docs/08-product/YQ-PLAN-002_App-and-Control-Panel-Plan.md`. |
+| Remaining backend gaps | Listed in [Roadmap](#roadmap). |
 
-## 🌍 Overview
+## Stack
 
-**YACHAQ** is a revolutionary consent-first, edge-first personal data sovereignty platform that puts individuals in complete control of their personal data. The platform enables people to understand, manage, and benefit from their data while creating a transparent marketplace where organizations can ethically request access to user data and insights.
+| Layer | Technology |
+|-------|------------|
+| Core business API | Java 21, Spring Boot 3.4, Maven |
+| Control plane and MCP | Python 3.12, Django 6.1, Python MCP SDK 2.x, Uvicorn |
+| Database | PostgreSQL 16 |
+| Cache / rate limit | Redis 7 |
+| Events | Kafka 7.5 |
+| Graph | Neo4j 5 |
+| Planned UI | React 19, TypeScript, Vite, React Router, TanStack Query, Zustand, Tailwind CSS v4, shadcn/ui, Radix UI |
+| Planned mobile | Capacitor (Android / iOS) from the same React codebase |
+| Planned desktop | Tauri 2 (Windows / macOS / Linux) from the same React codebase |
+| Planned web | Same Vite build with PWA support |
 
-### The Problem We Solve
+Spring API is the source of truth for consent, escrow, settlement, audit, and attestation rules. Django hosts the control plane and MCP server. Django tools call the Spring API; they do not write to the Spring database.
 
-In today's digital economy:
-- 🔒 Users have no control over how their data is collected and used
-- 💰 The value of personal data flows to corporations, not individuals
-- 🕵️ Privacy is an afterthought, not a design principle
-- 📊 Data access is opaque and non-consensual
-
-### Our Solution
-
-YACHAQ flips the paradigm:
-- ✅ **Consent-First**: Every data access requires explicit, purpose-bound consent
-- 🏠 **Edge-First**: Data stays on user devices; platform queries devices live
-- 💎 **Fair Compensation**: Uniform pricing regardless of geography
-- 🔍 **Full Transparency**: Immutable audit trails for all data events
-- 🛡️ **Privacy by Architecture**: Operators cannot access raw user data
-
----
-
-## ✨ Key Features
-
-### For Data Sovereigns (Users)
-
-| Feature | Description |
-|---------|-------------|
-| 🎛️ **Granular Consent** | Control data sharing per category, attribute, purpose, and duration |
-| 💵 **Fair Compensation** | Earn from your data with uniform pricing in your local currency |
-| 📱 **Mobile-First** | Manage everything from your phone with offline support |
-| 🔐 **Privacy Controls** | Anonymization by default, identity reveal only with explicit consent |
-| 📋 **Audit Trail** | Complete history of all data access with blockchain anchoring |
-| ⏱️ **Time-Limited Access** | Data access expires automatically via Time Capsules |
-
-### For Requesters (Organizations)
-
-| Feature | Description |
-|---------|-------------|
-| 🎯 **Ethical Data Access** | Purpose-bound requests with transparent terms |
-| 🏢 **Tiered Verification** | Verified Organizations (VO) and Community Requesters (CR) |
-| 💳 **Escrow Pre-Funding** | Guaranteed payment through locked escrow |
-| 🤖 **AI-Powered Matching** | Privacy-preserving matching without exposing user data |
-| 📊 **Clean Room Delivery** | Controlled data access environment |
-| ✅ **Compliance Ready** | GDPR, CCPA, ISO 27001 aligned |
-
-### Platform Capabilities
-
-| Capability | Technology |
-|------------|------------|
-| 🔐 **Encryption** | AES-256-GCM at rest, TLS 1.3 in transit |
-| ⛓️ **Blockchain** | EVM-compatible anchoring for tamper-evidence |
-| 🌳 **Merkle Trees** | Efficient batch verification of audit receipts |
-| 🔑 **Key Hierarchy** | K-ROOT → K-DS → K-CAT envelope encryption |
-| 🛡️ **k-Anonymity** | Minimum cohort size (k≥50) for all queries |
-| ⚡ **Property Testing** | Formal correctness verification with jqwik |
-
----
-
-## 🏗️ Architecture
+## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                           DATA SOVEREIGN LAYER                               │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐              │
-│  │   Mobile App    │  │  On-Device      │  │  On-Device      │              │
-│  │   (iOS/Android) │  │  Data Store     │  │  Label Index    │              │
-│  │                 │  │  (ODS)          │  │  (ODX)          │              │
-│  └────────┬────────┘  └────────┬────────┘  └────────┬────────┘              │
-└───────────┼─────────────────────┼─────────────────────┼──────────────────────┘
-            │                     │                     │
-            ▼                     ▼                     ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                            PLATFORM LAYER                                    │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐     │
-│  │   Consent    │  │   Matching   │  │   Query      │  │  Screening   │     │
-│  │   Engine     │  │   Engine     │  │  Orchestrator│  │   Engine     │     │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘     │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐     │
-│  │   Escrow     │  │  Settlement  │  │   Payout     │  │   Privacy    │     │
-│  │   Service    │  │   Service    │  │   Service    │  │   Governor   │     │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘     │
-└─────────────────────────────────────────────────────────────────────────────┘
-            │                     │                     │
-            ▼                     ▼                     ▼
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                            LEDGER LAYER                                      │
-│  ┌──────────────────────┐  ┌──────────────────────┐  ┌──────────────────┐   │
-│  │   Audit Receipt      │  │   Financial          │  │   Blockchain     │   │
-│  │   Ledger             │  │   Ledger             │  │   Anchor         │   │
-│  │   (Append-Only)      │  │   (Double-Entry)     │  │   (EVM)          │   │
-│  └──────────────────────┘  └──────────────────────┘  └──────────────────┘   │
-└─────────────────────────────────────────────────────────────────────────────┘
+MCP clients / AI agents          React app + control panel (planned)
+          |                                  |
+          | HTTP Streamable MCP              | REST + JWT
+          v                                  v
+Django control plane :55081          Spring API :55080
+  /healthz, /mcp                      /api/v1/*
+          |                                  |
+          +-------- HTTPS + JWT -------------+
+                                             |
+                  PostgreSQL :55432, Redis :55379,
+                  Kafka :55092, Neo4j :55474 / 55687
 ```
 
-### Module Structure
+## Quick Start
 
-```
-yachaq-platform/
-├── yachaq-core/          # Domain entities, repositories, migrations
-├── yachaq-api/           # REST API, services, controllers
-├── yachaq-consent/       # Consent engine
-├── yachaq-audit/         # Audit receipt ledger
-├── yachaq-financial/     # Financial ledger, escrow
-├── yachaq-query/         # Query orchestrator, time capsules
-├── yachaq-screening/     # Request screening engine
-├── yachaq-privacy/       # Privacy governor, k-anonymity
-├── yachaq-blockchain/    # Smart contracts, anchoring
-├── yachaq-fraud/         # Fraud detection
-├── yachaq-cleanroom/     # Clean room delivery
-├── yachaq-verification/  # Device attestation
-├── yachaq-graph/         # KIPUX provenance graphs
-├── yachaq-market/        # Market integrity
-├── yachaq-iot/           # IoT division
-└── yachaq-gateway/       # API gateway
-```
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- **Java 21 LTS** (OpenJDK or GraalVM)
-- **Maven 3.9+**
-- **Docker & Docker Compose**
-- **PostgreSQL 16** (or use Docker)
-- **Redis 7.x** (or use Docker)
-
-### Quick Start
+Prerequisites: Docker and Docker Compose.
 
 ```bash
-# Clone the repository
 git clone https://github.com/somatechlat/yachaq.git
-cd yachaq/yachaq-platform
-
-# Start infrastructure with Docker
-docker-compose up -d
-
-# Build the project
-mvn clean install
-
-# Run tests
-mvn test
-
-# Start the API
-mvn spring-boot:run -pl yachaq-api
+cd yachaq
+./yachaq-platform/scripts/dev-up.sh
 ```
 
-### Configuration
+The script builds the API and control plane images, starts every service, and waits until all health checks pass.
 
-Key environment variables:
+| Service | URL / Port | Health |
+|---------|------------|--------|
+| Spring API | http://localhost:55080 | `GET /api/v1/health` |
+| Django control plane | http://localhost:55081 | `GET /healthz` |
+| MCP server | http://localhost:55081/mcp | MCP client handshake |
+| PostgreSQL | localhost:55432 | user/password/db: `yachaq` / `yachaq` / `yachaq` |
+| Redis | localhost:55379 | `redis-cli ping` |
+| Kafka | localhost:55092 | broker API versions check |
+| Neo4j | http://localhost:55474 | Bolt port `55687`, login `neo4j` / `yachaq123` |
+
+The values in `docker-compose.yml` are for local development only. Do not use them in production.
+
+Stop the stack:
 
 ```bash
-# Database
-YACHAQ_DB_URL=jdbc:postgresql://localhost:5432/yachaq
-YACHAQ_DB_USERNAME=yachaq
-YACHAQ_DB_PASSWORD=secret
-
-# Redis
-YACHAQ_REDIS_HOST=localhost
-YACHAQ_REDIS_PORT=6379
-
-# Security
-YACHAQ_JWT_SECRET=your-256-bit-secret
-YACHAQ_ENCRYPTION_ROOT_KEY=your-root-key
-
-# Matching
-YACHAQ_MATCHING_MIN_COHORT_SIZE=50
+cd yachaq-platform
+docker compose down
 ```
 
----
+## MCP Server
 
-## 📊 Correctness Properties
+The Django control plane exposes an MCP server over Streamable HTTP at `http://localhost:55081/mcp`. The repository client config is `.mcp.json`.
 
-YACHAQ is built with formal correctness in mind. Key properties verified through property-based testing:
+| Tool | Arguments | Calls |
+|------|-----------|-------|
+| `platform_health` | none | `GET /api/v1/health` |
+| `list_audit_receipts` | `access_token`, `page`, `size` | `GET /api/v1/audit/receipts` |
+| `get_wallet_balance` | `access_token` | `GET /api/v1/wallet/balance` |
+| `get_attestation_status` | `device_id`, `access_token` | `GET /api/v1/attestation/device/{id}/status` |
 
-| Property | Description | Requirement |
-|----------|-------------|-------------|
-| **P1** | Consent contracts contain all required fields | 3.1 |
-| **P2** | Revocation blocks access within 60 seconds | 3.4 |
-| **P3** | Escrow must be funded before delivery | 7.1, 7.2 |
-| **P4** | Uniform compensation regardless of geography | 10.2 |
-| **P5** | Audit receipts generated for all key events | 12.1 |
-| **P6** | AES-256-GCM encryption at rest | 121.1 |
-| **P7** | Data integrity via cryptographic hashes | 125.1 |
-| **P8** | Valid Merkle proofs for blockchain anchoring | 126.3 |
-| **P9** | Double-entry balance (debits = credits) | 186.1 |
-| **P11** | k-anonymity threshold (k ≥ 50) | 196.1 |
-| **P13** | Time capsule TTL enforcement | 206.2 |
-| **P14** | Token issuance round-trip | 1.2 |
-| **P15** | Query plan signature verification | 216.1, 216.2 |
+Rules:
 
----
+1. Read tools take the caller JWT as `access_token` and forward it to the Spring API.
+2. Tokens are not logged, cached on disk, or returned in tool output.
+3. Tools do not write to the database directly.
+4. Write tools will be added only after the matching Spring endpoint checks JWT ownership.
 
-## 📚 Documentation
+## Configuration
+
+Required secrets have no default value. Startup fails when they are missing.
+
+| Variable | Service | Purpose |
+|----------|---------|---------|
+| `JWT_SECRET` | Spring API | Signs access tokens. Minimum 32 characters. |
+| `ENCRYPTION_ROOT_KEY` | Spring API | Root key for data encryption. |
+| `QUERY_SIGNING_KEY` | Spring API | Signs query plans. |
+| `DJANGO_SECRET_KEY` | Django control | Django secret key. |
+| `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` | Both | PostgreSQL connection. Defaults target localhost port 55432. |
+| `REDIS_HOST`, `REDIS_PORT` | Spring API | Redis connection. |
+| `KAFKA_SERVERS` | Spring API | Kafka bootstrap servers. |
+| `SERVER_PORT` | Spring API | HTTP port. Default 55080. |
+| `CONTROL_DB_NAME` | Django control | Control database name. Default `yachaq_control`. |
+| `YACHAQ_API_URL` | Django control | Spring API base URL used by MCP tools. |
+| `DJANGO_ALLOWED_HOSTS` | Django control | Comma-separated allowed hosts. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Spring API | Google OAuth ID token verification. |
+| `APPLE_CLIENT_ID`, `APPLE_CLIENT_SECRET` | Spring API | Apple OAuth ID token verification. |
+| `PLAY_INTEGRITY_JWKS_URI`, `PLAY_INTEGRITY_AUDIENCE` | Spring API | Play Integrity verification. Verification fails closed when unset. |
+
+## Security Model
+
+- **Deny by default:** every API endpoint requires a valid access token, except health, info, docs, and auth entry points.
+- **Identity from JWT only:** the JWT subject is the Data Subject identity. Body fields such as `X-DS-ID` are not trusted.
+- **Ownership checks:** a second Data Subject gets HTTP 403 on another user's audit, settlement, attestation, and dispute escrow resources.
+- **Dispute escrow:** `holdEscrow` and `resolveDispute` require ownership of the consent contract before any escrow lock, release, or refund.
+- **Fail closed:** missing encryption, signing, MCP, or vault keys stop the service. Missing attestation config fails verification.
+- **MCP isolation:** MCP tools forward the caller token to the Spring API. They do not bypass ownership rules.
+- **Audit:** audit receipts are append-only with hash chains and Merkle proofs.
+
+## Repository Layout
+
+```
+yachaq/
+├── README.md
+├── AGENTS.md                    # agent and contributor guide
+├── .mcp.json                    # MCP client config for the local control plane
+├── docs/                        # ISO-style documentation, product plan, RFP package
+└── yachaq-platform/
+    ├── docker-compose.yml       # PostgreSQL, Redis, Kafka, Neo4j, API, control
+    ├── Dockerfile.api           # Spring API image
+    ├── scripts/dev-up.sh        # one-command local stack start
+    ├── yachaq-core/             # domain entities, repositories, Flyway migrations
+    ├── yachaq-api/              # REST API, GraphQL, services, security, tests
+    ├── yachaq-control/          # Django control plane + MCP server + tests
+    ├── yachaq-node/             # on-device services (offline queue, local vault)
+    ├── yachaq-sdk/              # Java and TypeScript SDK clients
+    └── yachaq-*/                # additional Maven modules (mostly POM-only today)
+```
+
+Active code lives in `yachaq-core`, `yachaq-api`, `yachaq-node`, `yachaq-control`, and `yachaq-sdk`. The other Maven modules (`yachaq-audit`, `yachaq-consent`, `yachaq-financial`, `yachaq-query`, `yachaq-screening`, `yachaq-privacy`, `yachaq-verification`, `yachaq-fraud`, `yachaq-graph`, `yachaq-cleanroom`, `yachaq-market`, `yachaq-iot`, `yachaq-gateway`) currently contain no source code.
+
+## Testing
+
+Spring tests use real PostgreSQL, Redis, Kafka, and Neo4j from the local stack.
+
+```bash
+cd yachaq-platform
+mvn -pl yachaq-api -am -Dtest=DisputeResolutionPropertyTest,OwnershipIntegrationTest,ApiIntegrationTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+Django MCP and control plane tests need the stack running:
+
+```bash
+docker exec yachaq-control python manage.py test control
+```
+
+The 10 tests cover:
+
+- MCP tool HTTP forwarding, headers, paging, URL encoding, and missing-token errors.
+- MCP `initialize`, `tools/list`, and `tools/call` over the mounted `/mcp` endpoint.
+- Live Spring API health through the MCP `platform_health` tool.
+- Invalid token rejection without token leakage.
+- Django `/` and `/healthz` responses.
+
+## Documentation
 
 | Document | Description |
 |----------|-------------|
-| [Documentation Index](./docs/README.md) | ISO-structured documentation map |
-| [Requirements](docs/01-requirements/YQ-REQ-002_Requirements-Catalog.md) | EARS-compliant system requirements |
+| [Documentation Index](docs/README.md) | Full ISO-style document map |
+| [Document Register](docs/00-document-control/YQ-DOC-000_Document-Register.md) | Versions, owners, status |
+| [Requirements Catalog](docs/01-requirements/YQ-REQ-002_Requirements-Catalog.md) | EARS-style requirements |
 | [SRS](docs/01-requirements/YQ-SRS-001_Software-Requirements-Specification.md) | Software requirements specification |
-| [Architecture](docs/02-architecture/YQ-ARCH-001_Architecture-Description.md) | Architecture overview |
-| [Design](docs/03-design/YQ-SDD-001_Software-Design-Description.md) | Architecture and data models |
+| [Architecture](docs/02-architecture/YQ-ARCH-001_Architecture-Description.md) | Architecture description |
+| [Design](docs/03-design/YQ-SDD-001_Software-Design-Description.md) | Software design description |
 | [Test Plan](docs/04-verification/YQ-TSTP-001_Test-Plan.md) | Verification approach |
-| [Implementation Plan](docs/07-planning/YQ-PLAN-001_Implementation-Plan.md) | Implementation plan |
-| [ADR](docs/02-architecture/YQ-ADR-001_Architecture-Decision-Record.md) | Architecture decisions |
-| [Legal](docs/05-compliance/YQ-LEG-001_Privacy-and-Compliance.md) | Privacy and compliance |
+| [Privacy and Compliance](docs/05-compliance/YQ-LEG-001_Privacy-and-Compliance.md) | Privacy and compliance |
+| [App and Control Panel Plan](docs/08-product/YQ-PLAN-002_App-and-Control-Panel-Plan.md) | React stack, screens, MCP plan, phases |
+| [RFP Package](docs/08-rfp/README.md) | Scope, architecture, security, delivery |
 
----
+## Roadmap
 
-## 🧪 Testing
+### Current phase (done)
 
-```bash
-# Run all tests
-mvn test
+- [x] Local stack with one command and health checks for all 7 containers.
+- [x] Spring API deny-by-default security and JWT-based ownership checks.
+- [x] Persistent disputes and evidence with real escrow lock, release, and refund.
+- [x] Django control plane and MCP server with 4 read tools and tests.
+- [x] Product plan for React app and control panel.
+- [x] ISO-style RFP document package.
 
-# Run specific test class
-mvn test -Dtest="ConsentServicePropertyTest"
+### Phase 1 (next backend work)
 
-# Run with coverage
-mvn test jacoco:report
-```
+- [ ] Bind `EscrowController` to the JWT subject instead of body identity fields.
+- [ ] Bind GraphQL mutations to the JWT subject.
+- [ ] Add settlements table and real settlement history/lookup.
+- [ ] Replace remaining in-memory services with persistent storage.
+- [ ] Add dispute file, read, and evidence HTTP endpoints.
+- [ ] Add real FX rates in matching.
+- [ ] Add entry points for `yachaq-node` and `yachaq-gateway`.
 
-### Test Categories
+### Phase 2+ (human interfaces)
 
-- **Property Tests**: Formal correctness verification (jqwik)
-- **Unit Tests**: Component-level testing
-- **Integration Tests**: Cross-service testing
+- [ ] React 19 + TypeScript app shell, auth, consent vault, earnings, audit timeline.
+- [ ] Disputes, devices, settings, and offline queue screens.
+- [ ] Control panel screens with role guards.
+- [ ] Capacitor Android and iOS builds.
+- [ ] Tauri 2 desktop builds.
+- [ ] MCP write tools with scope and ownership tests.
 
----
+## Contributing
 
-## 🛡️ Security
+1. Read `AGENTS.md` and `vibe_coding_rules.md`.
+2. Keep changes small and use real implementations. No mocks, stubs, or fallback security paths.
+3. Run the focused tests for the code you change.
+4. Do not commit secrets or default keys.
 
-YACHAQ implements defense-in-depth:
+## License
 
-- **Encryption**: AES-256-GCM at rest, TLS 1.3 in transit
-- **Authentication**: OAuth2/OIDC with short-lived tokens
-- **Authorization**: RBAC + ABAC with OPA policies
-- **Key Management**: HSM-backed key hierarchy
-- **Audit**: Append-only ledger with blockchain anchoring
-- **Privacy**: k-anonymity, differential privacy support
-
-Report security issues to: security@yachaq.io
-
----
-
-## 🗺️ Roadmap
-
-### Completed ✅
-- [x] Core infrastructure and database schemas
-- [x] Authentication and identity service
-- [x] Consent engine with revocation SLA
-- [x] Audit receipt ledger with Merkle trees
-- [x] Request screening engine
-- [x] Escrow and financial ledger
-- [x] Privacy-preserving matching engine
-- [x] Query orchestrator and time capsules
-- [x] Data protection layer (encryption/integrity)
-- [x] Settlement and payout services
-
-### In Progress 🚧
-- [ ] YC token management
-- [ ] On-device components (Client SDK)
-- [ ] Smart contracts (Blockchain layer)
-- [ ] Device attestation service
-- [ ] Clean room hardening
-
-### Planned 📋
-- [ ] Phone-as-Node P2P architecture
-- [ ] Privacy governor service
-- [ ] Model-data lineage ledger
-- [ ] Extended account types
-
----
-
-## 🤝 Contributing
-
-We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙏 Acknowledgments
-
-- The Quechua people for the inspiration behind our name
-- The open-source community for the amazing tools we build upon
-- Our early adopters and contributors
-
----
-
-<p align="center">
-  <strong>Built with ❤️ for a more equitable data economy</strong>
-</p>
-
-<p align="center">
-  <a href="https://yachaq.io">Website</a> •
-  <a href="https://docs.yachaq.io">Documentation</a> •
-  <a href="https://twitter.com/yachaq_io">Twitter</a>
-</p>
+No license file is present in this repository yet.
